@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Image,
   TextInput,
-  SafeAreaView,
   StatusBar as RNStatusBar,
   Alert,
   Modal,
@@ -17,7 +16,9 @@ import {
   FlatList,
   Dimensions,
   Share,
+  KeyboardAvoidingView,
 } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
@@ -135,8 +136,14 @@ function TikTokVideoPlayer({
   );
 }
 
-export default function MystraMobileApp() {
+function MystraMobileContent() {
+  const insets = useSafeAreaInsets();
+  const topInset =
+    Platform.OS === 'android' ? Math.max(insets.top, RNStatusBar.currentHeight || 28) : insets.top;
+  const bottomInset = Math.max(insets.bottom, 10);
+
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
+  const [feedHeight, setFeedHeight] = useState<number>(FEED_ITEM_HEIGHT);
   const [token, setToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -383,14 +390,18 @@ export default function MystraMobileApp() {
       setAuthModalOpen(true);
       return;
     }
-    const res = await fetch(`${API_BASE}/posts/${postId}/like`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (res.ok) {
-      const data = await res.json();
-      setLikedIds((prev) => ({ ...prev, [postId]: Boolean(data.liked) }));
-      loadPublicData();
+    try {
+      const res = await fetch(`${API_BASE}/posts/${postId}/like`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setLikedIds((prev) => ({ ...prev, [postId]: Boolean(data.liked) }));
+        loadPublicData();
+      }
+    } catch {
+      Alert.alert('Erro de conexão', 'Não foi possível curtir agora. Tente novamente.');
     }
   }
 
@@ -399,14 +410,18 @@ export default function MystraMobileApp() {
       setAuthModalOpen(true);
       return;
     }
-    const res = await fetch(`${API_BASE}/users/${authorId}/follow`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setFollowedIds((prev) => ({ ...prev, [authorId]: Boolean(data.following) }));
-      Alert.alert('MYSTRA', data.following ? `Você agora segue ${authorName}` : `Deixou de seguir ${authorName}`);
+    try {
+      const res = await fetch(`${API_BASE}/users/${authorId}/follow`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setFollowedIds((prev) => ({ ...prev, [authorId]: Boolean(data.following) }));
+        Alert.alert('MYSTRA', data.following ? `Você agora segue ${authorName}` : `Deixou de seguir ${authorName}`);
+      }
+    } catch {
+      Alert.alert('Erro de conexão', 'Não foi possível atualizar o seguidor agora.');
     }
   }
 
@@ -416,17 +431,23 @@ export default function MystraMobileApp() {
       return;
     }
     if (!commentText.trim()) return;
-    const res = await fetch(`${API_BASE}/posts/${commentsPostId}/comments`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ content: commentText.trim() }),
-    });
-    if (res.ok) {
-      setCommentText('');
-      loadPublicData();
+    try {
+      const res = await fetch(`${API_BASE}/posts/${commentsPostId}/comments`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ content: commentText.trim() }),
+      });
+      if (res.ok) {
+        setCommentText('');
+        loadPublicData();
+      } else {
+        Alert.alert('Aviso', 'Não foi possível publicar o comentário.');
+      }
+    } catch {
+      Alert.alert('Erro de conexão', 'Falha ao enviar comentário.');
     }
   }
 
@@ -501,33 +522,37 @@ export default function MystraMobileApp() {
       setAuthModalOpen(true);
       return;
     }
-    const res = await fetch(`${API_BASE}/gifts/send`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        giftCode: gift.code,
-        receiverId: selectedGiftTarget.receiverId,
-        postId: selectedGiftTarget.postId,
-        liveStreamId: selectedGiftTarget.liveStreamId,
-        quantity: 1,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      if (data.updatedSenderWallet) {
-        setWalletData(data.updatedSenderWallet);
+    try {
+      const res = await fetch(`${API_BASE}/gifts/send`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          giftCode: gift.code,
+          receiverId: selectedGiftTarget.receiverId,
+          postId: selectedGiftTarget.postId,
+          liveStreamId: selectedGiftTarget.liveStreamId,
+          quantity: 1,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.updatedSenderWallet) {
+          setWalletData(data.updatedSenderWallet);
+        }
+        Alert.alert(
+          `${gift.name} Enviado`,
+          `Criador recebeu R$ ${(data.commissionCalc.creatorNetAmountCents / 100).toFixed(2)} líquidos (Comissão MYSTRA: R$ ${(data.commissionCalc.platformCommissionCents / 100).toFixed(2)}).`
+        );
+        setSelectedGiftTarget(null);
+        loadPublicData();
+      } else {
+        Alert.alert('Atenção', data.error || 'Não foi possível enviar o presente.');
       }
-      Alert.alert(
-        `${gift.name} Enviado`,
-        `Criador recebeu R$ ${(data.commissionCalc.creatorNetAmountCents / 100).toFixed(2)} líquidos (Comissão MYSTRA: R$ ${(data.commissionCalc.platformCommissionCents / 100).toFixed(2)}).`
-      );
-      setSelectedGiftTarget(null);
-      loadPublicData();
-    } else {
-      Alert.alert('Atenção', data.error || 'Não foi possível enviar o presente.');
+    } catch {
+      Alert.alert('Erro de conexão', 'Não foi possível enviar o presente agora.');
     }
   }
 
@@ -641,16 +666,16 @@ export default function MystraMobileApp() {
   const activeCommentsPost = posts.find((p) => p.id === commentsPostId);
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View style={styles.container}>
       <RNStatusBar barStyle="light-content" />
 
-      {/* CABEÇALHO MÍSTICO LUXURY MYSTRA */}
-      <View style={styles.header}>
-        <View style={styles.brandRow}>
+      {/* CABEÇALHO MÍSTICO LUXURY MYSTRA (COM ESPAÇO SEGURO PARA RELÓGIO E SINAL) */}
+      <View style={[styles.header, { paddingTop: topInset + 10 }]}>
+        <View style={[styles.brandRow, { flexShrink: 1 }]}>
           <Image source={MYSTRA_LOGO} style={styles.brandIcon} />
-          <View>
-            <Text style={styles.logoText}>MYSTRA</Text>
-            <Text style={styles.logoSub}>SANTUÁRIO SOCIAL</Text>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.logoText} numberOfLines={1}>MYSTRA</Text>
+            <Text style={styles.logoSub} numberOfLines={1}>SANTUÁRIO SOCIAL</Text>
           </View>
         </View>
 
@@ -724,6 +749,15 @@ export default function MystraMobileApp() {
         </View>
       ) : activeTab === 'feed' ? (
         /* FEED VERTICAL TELA CHEIA ESTILO TIKTOK (SWIPE VERTICAL REAL + VÍDEOS & FOTOS) */
+        <View
+          style={{ flex: 1 }}
+          onLayout={(e) => {
+            const h = Math.floor(e.nativeEvent.layout.height);
+            if (h > 240 && Math.abs(h - feedHeight) > 2) {
+              setFeedHeight(h);
+            }
+          }}
+        >
         <FlatList
           data={posts}
           keyExtractor={(item) => item.id}
@@ -731,8 +765,13 @@ export default function MystraMobileApp() {
           showsVerticalScrollIndicator={false}
           snapToAlignment="start"
           decelerationRate="fast"
+          getItemLayout={(_, index) => ({
+            length: feedHeight,
+            offset: feedHeight * index,
+            index,
+          })}
           onMomentumScrollEnd={(e) => {
-            const idx = Math.round(e.nativeEvent.contentOffset.y / FEED_ITEM_HEIGHT);
+            const idx = Math.round(e.nativeEvent.contentOffset.y / feedHeight);
             setActiveFeedIndex(idx);
           }}
           refreshing={refreshing}
@@ -741,7 +780,7 @@ export default function MystraMobileApp() {
             loadPublicData(true);
           }}
           ListEmptyComponent={
-            <View style={[styles.loaderCenter, { height: FEED_ITEM_HEIGHT }]}>
+            <View style={[styles.loaderCenter, { height: feedHeight }]}>
               <Ionicons name="planet-outline" size={44} color="#D4AF37" />
               <Text style={[styles.cardTitle, { marginTop: 14, textAlign: 'center' }]}>
                 {connectionState === 'error'
@@ -764,7 +803,7 @@ export default function MystraMobileApp() {
             </View>
           }
           renderItem={({ item: post, index }) => (
-            <View style={[styles.tikTokSlide, { height: FEED_ITEM_HEIGHT }]}>
+            <View style={[styles.tikTokSlide, { height: feedHeight }]}>
               {post.mediaType === 'IMAGE' || !post.videoUrl ? (
                 <Image
                   source={{ uri: post.thumbnailUrl || post.videoUrl }}
@@ -868,6 +907,7 @@ export default function MystraMobileApp() {
             </View>
           )}
         />
+        </View>
       ) : (
         <ScrollView
           style={styles.content}
@@ -1170,8 +1210,11 @@ export default function MystraMobileApp() {
 
       {/* MODAL GAVETA DE COMENTÁRIOS ESTILO TIKTOK */}
       <Modal visible={Boolean(commentsPostId)} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { paddingBottom: bottomInset + 16 }]}>
             <View style={styles.modalHeaderRow}>
               <Text style={styles.modalTitle}>
                 Comentários ({activeCommentsPost?.comments?.length || 0})
@@ -1209,89 +1252,94 @@ export default function MystraMobileApp() {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL DE LOGIN / CADASTRO / CONTINUAR COM GOOGLE */}
       <Modal visible={authModalOpen} transparent animationType="slide">
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalSheet}>
-            <View style={{ alignItems: 'center', marginBottom: 14 }}>
-              <Image source={MYSTRA_LOGO} style={styles.modalLogo} />
-              <Text style={styles.modalTitle}>MYSTRA</Text>
-              <Text style={styles.cardSub}>
-                {authMode === 'login' ? 'Entre na sua conta' : 'Crie sua conta gratuita'}
-              </Text>
-            </View>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={[styles.modalSheet, { maxHeight: '90%', paddingBottom: bottomInset + 16 }]}>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <View style={{ alignItems: 'center', marginBottom: 14 }}>
+                <Image source={MYSTRA_LOGO} style={styles.modalLogo} />
+                <Text style={styles.modalTitle}>MYSTRA</Text>
+                <Text style={styles.cardSub}>
+                  {authMode === 'login' ? 'Entre na sua conta' : 'Crie sua conta gratuita'}
+                </Text>
+              </View>
 
-            <TouchableOpacity style={styles.googleBtn} onPress={handlePressGoogle} disabled={authSubmitting}>
-              <Ionicons name="logo-google" size={18} color="#111" />
-              <Text style={styles.googleBtnText}>Continuar com Google</Text>
-            </TouchableOpacity>
+              <TouchableOpacity style={styles.googleBtn} onPress={handlePressGoogle} disabled={authSubmitting}>
+                <Ionicons name="logo-google" size={18} color="#111" />
+                <Text style={styles.googleBtnText}>Continuar com Google</Text>
+              </TouchableOpacity>
 
-            <Text style={styles.dividerText}>OU COM E-MAIL E SENHA</Text>
+              <Text style={styles.dividerText}>OU COM E-MAIL E SENHA</Text>
 
-            <TextInput
-              value={emailOrUser}
-              onChangeText={setEmailOrUser}
-              placeholder="E-mail ou @usuário"
-              placeholderTextColor="#7A6E94"
-              autoCapitalize="none"
-              style={styles.input}
-            />
+              <TextInput
+                value={emailOrUser}
+                onChangeText={setEmailOrUser}
+                placeholder="E-mail ou @usuário"
+                placeholderTextColor="#7A6E94"
+                autoCapitalize="none"
+                style={styles.input}
+              />
 
-            {authMode === 'register' && (
-              <>
-                <TextInput
-                  value={displayName}
-                  onChangeText={setDisplayName}
-                  placeholder="Nome de exibição / Nome sacerdotal"
-                  placeholderTextColor="#7A6E94"
-                  style={styles.input}
-                />
-                <TextInput
-                  value={tradition}
-                  onChangeText={setTradition}
-                  placeholder="Tradição (Umbanda, Bruxaria, Tarot...)"
-                  placeholderTextColor="#7A6E94"
-                  style={styles.input}
-                />
-              </>
-            )}
+              {authMode === 'register' && (
+                <>
+                  <TextInput
+                    value={displayName}
+                    onChangeText={setDisplayName}
+                    placeholder="Nome de exibição / Nome sacerdotal"
+                    placeholderTextColor="#7A6E94"
+                    style={styles.input}
+                  />
+                  <TextInput
+                    value={tradition}
+                    onChangeText={setTradition}
+                    placeholder="Tradição (Umbanda, Bruxaria, Tarot...)"
+                    placeholderTextColor="#7A6E94"
+                    style={styles.input}
+                  />
+                </>
+              )}
 
-            <TextInput
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Senha"
-              placeholderTextColor="#7A6E94"
-              secureTextEntry
-              style={styles.input}
-            />
+              <TextInput
+                value={password}
+                onChangeText={setPassword}
+                placeholder="Senha"
+                placeholderTextColor="#7A6E94"
+                secureTextEntry
+                style={styles.input}
+              />
 
-            <TouchableOpacity
-              style={[styles.goldPrimaryBtn, { marginTop: 12 }]}
-              onPress={handleEmailAuth}
-              disabled={authSubmitting}
-            >
-              <Text style={styles.goldPrimaryBtnText}>
-                {authSubmitting ? 'Aguarde...' : authMode === 'login' ? 'Entrar' : 'Criar Conta Gratuita'}
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.goldPrimaryBtn, { marginTop: 12 }]}
+                onPress={handleEmailAuth}
+                disabled={authSubmitting}
+              >
+                <Text style={styles.goldPrimaryBtnText}>
+                  {authSubmitting ? 'Aguarde...' : authMode === 'login' ? 'Entrar' : 'Criar Conta Gratuita'}
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={{ marginTop: 14, alignItems: 'center' }}
-              onPress={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-            >
-              <Text style={{ color: '#F5D061', fontSize: 13, fontWeight: '600' }}>
-                {authMode === 'login' ? 'Não tem conta? Cadastre-se grátis' : 'Já possui conta? Entrar'}
-              </Text>
-            </TouchableOpacity>
+              <TouchableOpacity
+                style={{ marginTop: 14, alignItems: 'center' }}
+                onPress={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
+              >
+                <Text style={{ color: '#F5D061', fontSize: 13, fontWeight: '600' }}>
+                  {authMode === 'login' ? 'Não tem conta? Cadastre-se grátis' : 'Já possui conta? Entrar'}
+                </Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity style={styles.closeBtn} onPress={() => setAuthModalOpen(false)}>
-              <Text style={{ color: '#C6BCD8', textAlign: 'center', fontWeight: '600' }}>Fechar</Text>
-            </TouchableOpacity>
+              <TouchableOpacity style={styles.closeBtn} onPress={() => setAuthModalOpen(false)}>
+                <Text style={{ color: '#C6BCD8', textAlign: 'center', fontWeight: '600' }}>Fechar</Text>
+              </TouchableOpacity>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* MODAL LOJA DE PRESENTES VIRTUAIS (ROSA, TRIDENTE DE EXU, BODE, DRAGÃO...) */}
@@ -1328,7 +1376,7 @@ export default function MystraMobileApp() {
       </Modal>
 
       {/* BARRA DE NAVEGAÇÃO INFERIOR MINIMALISTA DOURADA (ESTILO TIKTOK LUXURY) */}
-      <View style={styles.bottomNav}>
+      <View style={[styles.bottomNav, { paddingBottom: bottomInset }]}>
         <TouchableOpacity style={styles.navBtn} onPress={() => setActiveTab('feed')}>
           <Ionicons
             name={activeTab === 'feed' ? 'flame' : 'flame-outline'}
@@ -1378,7 +1426,15 @@ export default function MystraMobileApp() {
           <Text style={[styles.navLabel, activeTab === 'wallet' && styles.navActive]}>Conta</Text>
         </TouchableOpacity>
       </View>
-    </SafeAreaView>
+    </View>
+  );
+}
+
+export default function MystraMobileApp() {
+  return (
+    <SafeAreaProvider>
+      <MystraMobileContent />
+    </SafeAreaProvider>
   );
 }
 
