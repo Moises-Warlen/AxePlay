@@ -419,6 +419,54 @@ app.patch('/api/users/profile', requireAuth, async (req: AuthenticatedRequest, r
   }
 });
 
+// Perfil Público Completo de Qualquer Usuário / Criador (para clique no @username)
+app.get('/api/users/:username/profile', async (req: Request, res: Response) => {
+  try {
+    const cleanUsername = String(req.params.username).replace(/^@/, '').toLowerCase();
+    const user = await prisma.user.findUnique({
+      where: { username: cleanUsername },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        bio: true,
+        avatarUrl: true,
+        bannerUrl: true,
+        tradition: true,
+        city: true,
+        state: true,
+        isCreator: true,
+        isVerified: true,
+        createdAt: true,
+        posts: {
+          orderBy: { createdAt: 'desc' },
+          take: 24,
+        },
+        products: {
+          where: { isActive: true },
+          orderBy: { createdAt: 'desc' },
+        },
+        serviceOfferings: {
+          where: { isActive: true },
+        },
+        subscriptionPlans: {
+          where: { isActive: true },
+        },
+        _count: {
+          select: { followers: true, following: true, posts: true },
+        },
+      },
+    });
+    if (!user) {
+      res.status(404).json({ error: 'Perfil não encontrado.' });
+      return;
+    }
+    res.json({ profile: user });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ============================================================================
 // 1.5. UPLOAD & STREAMING REAL DE FOTOS E VÍDEOS (COM SUPORTE HTTP RANGE 206)
 // ============================================================================
@@ -525,7 +573,7 @@ app.get('/api/media/:id', async (req: Request, res: Response) => {
 // ============================================================================
 app.get('/api/feed', async (req: Request, res: Response) => {
   try {
-    const { tradition, search, tab, authorId } = req.query;
+    const { tradition, search, tab, authorId, followerId } = req.query;
     const where: any = {};
 
     if (tradition && tradition !== 'Todas') {
@@ -533,6 +581,14 @@ app.get('/api/feed', async (req: Request, res: Response) => {
     }
     if (authorId) {
       where.authorId = String(authorId);
+    }
+    if (tab === 'following' && followerId) {
+      const follows = await prisma.follow.findMany({
+        where: { followerId: String(followerId) },
+        select: { followingId: true },
+      });
+      const followingIds = follows.map((f) => f.followingId);
+      where.authorId = { in: followingIds.length > 0 ? followingIds : ['__none__'] };
     }
     if (search) {
       where.OR = [
@@ -694,6 +750,94 @@ app.post('/api/posts/:id/share', async (req: Request, res: Response) => {
       data: { sharesCount: { increment: 1 } },
     });
     res.json({ sharesCount: updated.sharesCount });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Registrar visualização e histórico
+app.post('/api/posts/:id/view', async (req: Request, res: Response) => {
+  try {
+    const postId = String(req.params.id);
+    const updated = await prisma.post.update({
+      where: { id: postId },
+      data: { viewsCount: { increment: 1 } },
+    });
+    res.json({ viewsCount: updated.viewsCount });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Desbloquear Conteúdo Exclusivo (Pay-Per-View) com cálculo de comissão dinâmico
+app.post('/api/posts/:id/unlock', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const postId = String(req.params.id);
+    const post = await prisma.post.findUnique({ where: { id: postId } });
+    if (!post) {
+      res.status(404).json({ error: 'Publicação não encontrada.' });
+      return;
+    }
+    if (post.priceCents <= 0) {
+      res.json({ unlocked: true, post });
+      return;
+    }
+
+    const calc = await calculateDynamicCommission({
+      modality: 'EXCLUSIVE_CONTENT',
+      grossAmountCents: post.priceCents,
+      paymentMethod: 'PIX',
+      specificUserId: post.authorId,
+    });
+
+    const finTx = await prisma.$transaction(async (tx) => {
+      const createdTx = await tx.financialTransaction.create({
+        data: {
+          idempotencyKey: `ppv_${post.id}_${req.user!.userId}_${Date.now()}`,
+          modality: 'EXCLUSIVE_CONTENT',
+          status: 'AVAILABLE',
+          buyerId: req.user!.userId,
+          beneficiaryId: post.authorId,
+          commissionRuleId: calc.ruleId,
+          description: `Desbloqueio Conteúdo Exclusivo: ${post.caption.slice(0, 60)}`,
+          paymentMethod: 'PIX',
+          grossAmountCents: calc.grossAmountCents,
+          externalGatewayFeeCents: calc.externalGatewayFeeCents,
+          platformCommissionCents: calc.platformCommissionCents,
+          creatorNetAmountCents: calc.creatorNetAmountCents,
+          appliedPercentageBps: calc.appliedPercentageBps,
+          appliedFixedFeeCents: calc.appliedFixedFeeCents,
+        },
+      });
+
+      const authorWallet = await tx.wallet.upsert({
+        where: { userId: post.authorId },
+        update: {
+          availableBalanceCents: { increment: calc.creatorNetAmountCents },
+          totalEarnedCents: { increment: calc.creatorNetAmountCents },
+        },
+        create: {
+          userId: post.authorId,
+          availableBalanceCents: calc.creatorNetAmountCents,
+          totalEarnedCents: calc.creatorNetAmountCents,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          walletId: authorWallet.id,
+          financialTransactionId: createdTx.id,
+          entryType: 'RELEASE_TO_AVAILABLE',
+          amountCents: calc.creatorNetAmountCents,
+          balanceAfterCents: authorWallet.availableBalanceCents,
+          description: `Venda de Conteúdo Exclusivo (Líquido: R$ ${(calc.creatorNetAmountCents / 100).toFixed(2)})`,
+        },
+      });
+
+      return createdTx;
+    });
+
+    res.status(201).json({ unlocked: true, financialTransaction: finTx, commissionBreakdown: calc });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -932,6 +1076,27 @@ app.post('/api/lives', requireAuth, async (req: AuthenticatedRequest, res: Respo
     });
 
     res.status(201).json({ live });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/lives/:id/end', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const live = await prisma.liveStream.findUnique({ where: { id: String(req.params.id) } });
+    if (!live) {
+      res.status(404).json({ error: 'Live não encontrada.' });
+      return;
+    }
+    if (live.hostId !== req.user!.userId && !['OWNER', 'ADMIN', 'MODERATOR'].includes(req.user!.role)) {
+      res.status(403).json({ error: 'Apenas o host ou moderador pode encerrar esta transmissão.' });
+      return;
+    }
+    const updated = await prisma.liveStream.update({
+      where: { id: live.id },
+      data: { status: 'ENDED', endedAt: new Date() },
+    });
+    res.json({ live: updated });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -1399,6 +1564,170 @@ app.get('/api/services', async (_req: Request, res: Response) => {
     },
   });
   res.json({ services });
+});
+
+app.post('/api/services', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { title, description, category, tradition, durationMinutes, priceCents } = req.body;
+    if (!title || !priceCents || Number(priceCents) <= 0) {
+      res.status(400).json({ error: 'Informe título e valor válido em centavos.' });
+      return;
+    }
+    const service = await prisma.serviceOffering.create({
+      data: {
+        hostId: req.user!.userId,
+        title: String(title).trim(),
+        description: description || 'Atendimento espiritual / oracular na plataforma MYSTRA.',
+        category: category || 'Cartomancia & Oráculos',
+        tradition: tradition || 'Universal',
+        durationMinutes: Number(durationMinutes) || 60,
+        priceCents: Number(priceCents),
+      },
+    });
+    res.status(201).json({ service });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/marketplace/my-orders', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const userId = req.user!.userId;
+  const [orders, bookings] = await Promise.all([
+    prisma.marketplaceOrder.findMany({
+      where: { OR: [{ buyerId: userId }, { sellerId: userId }] },
+      include: {
+        product: { select: { id: true, title: true, category: true, isDigital: true, imageUrl: true } },
+        buyer: { select: { username: true, displayName: true } },
+        seller: { select: { username: true, displayName: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.serviceBooking.findMany({
+      where: { OR: [{ clientId: userId }, { hostId: userId }] },
+      include: {
+        service: { select: { title: true, category: true, durationMinutes: true } },
+        client: { select: { username: true, displayName: true } },
+        host: { select: { username: true, displayName: true } },
+      },
+      orderBy: { scheduledAt: 'desc' },
+    }),
+  ]);
+  res.json({ orders, bookings });
+});
+
+// Clubes de Assinatura de Criadores (SUBSCRIPTION)
+app.get('/api/subscriptions/plans', async (_req: Request, res: Response) => {
+  const plans = await prisma.creatorSubscriptionPlan.findMany({
+    where: { isActive: true },
+    include: {
+      creator: {
+        select: { id: true, username: true, displayName: true, avatarUrl: true, tradition: true, isVerified: true },
+      },
+      _count: { select: { subscriptions: true } },
+    },
+    orderBy: { priceCents: 'asc' },
+  });
+  res.json({ plans });
+});
+
+app.post('/api/subscriptions/plans', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { name, description, priceCents, benefits } = req.body;
+    if (!name || !priceCents || Number(priceCents) < 500) {
+      res.status(400).json({ error: 'Informe nome do clube e mensalidade mínima de R$ 5,00 (500 centavos).' });
+      return;
+    }
+    const plan = await prisma.creatorSubscriptionPlan.create({
+      data: {
+        creatorId: req.user!.userId,
+        name: String(name).trim(),
+        description: description || 'Clube exclusivo de seguidores na MYSTRA.',
+        priceCents: Number(priceCents),
+        benefitsJson: Array.isArray(benefits) ? JSON.stringify(benefits) : JSON.stringify(['Conteúdos exclusivos', 'Comunidade fechada']),
+      },
+    });
+    res.status(201).json({ plan });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/subscriptions/subscribe', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { planId } = req.body;
+    const plan = await prisma.creatorSubscriptionPlan.findUnique({ where: { id: String(planId) } });
+    if (!plan || !plan.isActive) {
+      res.status(404).json({ error: 'Plano de assinatura não encontrado.' });
+      return;
+    }
+
+    const calc = await calculateDynamicCommission({
+      modality: 'SUBSCRIPTION',
+      grossAmountCents: plan.priceCents,
+      paymentMethod: 'PIX',
+      specificUserId: plan.creatorId,
+    });
+
+    const result = await prisma.$transaction(async (tx) => {
+      const finTx = await tx.financialTransaction.create({
+        data: {
+          idempotencyKey: `sub_${plan.id}_${req.user!.userId}_${Date.now()}`,
+          modality: 'SUBSCRIPTION',
+          status: 'AVAILABLE',
+          buyerId: req.user!.userId,
+          beneficiaryId: plan.creatorId,
+          commissionRuleId: calc.ruleId,
+          description: `Assinatura Clube: ${plan.name}`,
+          paymentMethod: 'PIX',
+          grossAmountCents: calc.grossAmountCents,
+          externalGatewayFeeCents: calc.externalGatewayFeeCents,
+          platformCommissionCents: calc.platformCommissionCents,
+          creatorNetAmountCents: calc.creatorNetAmountCents,
+          appliedPercentageBps: calc.appliedPercentageBps,
+          appliedFixedFeeCents: calc.appliedFixedFeeCents,
+        },
+      });
+
+      const creatorWallet = await tx.wallet.upsert({
+        where: { userId: plan.creatorId },
+        update: {
+          availableBalanceCents: { increment: calc.creatorNetAmountCents },
+          totalEarnedCents: { increment: calc.creatorNetAmountCents },
+        },
+        create: {
+          userId: plan.creatorId,
+          availableBalanceCents: calc.creatorNetAmountCents,
+          totalEarnedCents: calc.creatorNetAmountCents,
+        },
+      });
+
+      await tx.ledgerEntry.create({
+        data: {
+          walletId: creatorWallet.id,
+          financialTransactionId: finTx.id,
+          entryType: 'RELEASE_TO_AVAILABLE',
+          amountCents: calc.creatorNetAmountCents,
+          balanceAfterCents: creatorWallet.availableBalanceCents,
+          description: `Assinatura de seguidor (${plan.name}): +R$ ${(calc.creatorNetAmountCents / 100).toFixed(2)}`,
+        },
+      });
+
+      const subscription = await tx.userSubscription.create({
+        data: {
+          planId: plan.id,
+          subscriberId: req.user!.userId,
+          status: 'ACTIVE',
+          currentPeriodEnd: new Date(Date.now() + 86400000 * 30),
+        },
+      });
+
+      return { subscription, financialTransaction: finTx, commissionBreakdown: calc };
+    });
+
+    res.status(201).json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/services/:id/book', requireAuth, async (req: AuthenticatedRequest, res: Response) => {

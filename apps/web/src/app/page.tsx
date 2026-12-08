@@ -52,6 +52,9 @@ import {
   UserPlus,
   UserCheck,
   X,
+  Flag,
+  Package,
+  VideoOff,
 } from 'lucide-react';
 
 function normalizeApiUrl(raw?: string): string {
@@ -187,6 +190,7 @@ export default function MystraPlatformPage() {
 
   // Filtros e dados da API
   const [selectedTradition, setSelectedTradition] = useState<string>('Todas');
+  const [feedTab, setFeedTab] = useState<'for_you' | 'following'>('for_you');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [apiStatus, setApiStatus] = useState<'connecting' | 'online' | 'error'>('connecting');
   const [posts, setPosts] = useState<any[]>([]);
@@ -196,12 +200,21 @@ export default function MystraPlatformPage() {
   const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
   const [savedPostIds, setSavedPostIds] = useState<Record<string, boolean>>({});
   const [followedAuthorIds, setFollowedAuthorIds] = useState<Record<string, boolean>>({});
+  const [unlockedPostIds, setUnlockedPostIds] = useState<Record<string, boolean>>({});
   const [commentsModalPostId, setCommentsModalPostId] = useState<string | null>(null);
+  const [publicProfile, setPublicProfile] = useState<any>(null);
+  const [reportTarget, setReportTarget] = useState<{ targetType: string; targetId: string; reportedUserId?: string; label: string } | null>(null);
+  const [reportCategory, setReportCategory] = useState<string>('SCAM_FRAUD');
+  const [reportDescription, setReportDescription] = useState<string>('');
   const [touchStartY, setTouchStartY] = useState<number | null>(null);
   const [heartBurst, setHeartBurst] = useState<boolean>(false);
   const [lives, setLives] = useState<any[]>([]);
   const [selectedLive, setSelectedLive] = useState<any>(null);
   const [liveChatInput, setLiveChatInput] = useState<string>('');
+  const [startLiveModalOpen, setStartLiveModalOpen] = useState<boolean>(false);
+  const [newLiveTitle, setNewLiveTitle] = useState<string>('');
+  const [newLiveTradition, setNewLiveTradition] = useState<string>('Universal');
+  const [localCameraStream, setLocalCameraStream] = useState<MediaStream | null>(null);
   const [giftsCatalog, setGiftsCatalog] = useState<any[]>([]);
   const [giftModalTarget, setGiftModalTarget] = useState<{
     receiverId: string;
@@ -216,7 +229,26 @@ export default function MystraPlatformPage() {
   const [events, setEvents] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [services, setServices] = useState<any[]>([]);
-  const [marketSubTab, setMarketSubTab] = useState<'products' | 'consultations' | 'plans'>('products');
+  const [subscriptionPlans, setSubscriptionPlans] = useState<any[]>([]);
+  const [myOrders, setMyOrders] = useState<any[]>([]);
+  const [myBookings, setMyBookings] = useState<any[]>([]);
+  const [marketSubTab, setMarketSubTab] = useState<'products' | 'consultations' | 'my_orders'>('products');
+  const [sellModalOpen, setSellModalOpen] = useState<boolean>(false);
+  const [sellKind, setSellKind] = useState<'PRODUCT' | 'SERVICE'>('PRODUCT');
+  const [sellTitle, setSellTitle] = useState<string>('');
+  const [sellCategory, setSellCategory] = useState<string>('Livros & Grimórios');
+  const [sellDescription, setSellDescription] = useState<string>('');
+  const [sellPriceReais, setSellPriceReais] = useState<string>('79.90');
+  const [sellIsDigital, setSellIsDigital] = useState<boolean>(false);
+  const [editProfileName, setEditProfileName] = useState<string>('');
+  const [editProfileBio, setEditProfileBio] = useState<string>('');
+  const [editProfileTradition, setEditProfileTradition] = useState<string>('');
+  const [editProfilePix, setEditProfilePix] = useState<string>('');
+  const [editProfileDoc, setEditProfileDoc] = useState<string>('');
+  const [newPlanName, setNewPlanName] = useState<string>('');
+  const [newPlanPriceReais, setNewPlanPriceReais] = useState<string>('19.90');
+  const [newPlanDesc, setNewPlanDesc] = useState<string>('');
+  const [modDecisionNotes, setModDecisionNotes] = useState<Record<string, string>>({});
 
   const [walletData, setWalletData] = useState<any>(null);
   const [walletTransactions, setWalletTransactions] = useState<any[]>([]);
@@ -297,13 +329,22 @@ export default function MystraPlatformPage() {
     }
   }
 
-  async function refreshPublicData(traditionFilter = selectedTradition, query = searchQuery) {
+  async function refreshPublicData(
+    traditionFilter = selectedTradition,
+    query = searchQuery,
+    tabMode = feedTab,
+    userObj = currentUser
+  ) {
     try {
       const feedParams = new URLSearchParams();
       if (traditionFilter && traditionFilter !== 'Todas') feedParams.set('tradition', traditionFilter);
       if (query) feedParams.set('search', query);
+      if (tabMode === 'following' && userObj?.id) {
+        feedParams.set('tab', 'following');
+        feedParams.set('followerId', userObj.id);
+      }
 
-      const [feedR, livesR, giftsR, commR, centersR, eventsR, prodR, servR] = await Promise.all([
+      const [feedR, livesR, giftsR, commR, centersR, eventsR, prodR, servR, plansR] = await Promise.all([
         fetch(`${API_URL}/feed?${feedParams.toString()}`).then(safeJson),
         fetch(`${API_URL}/lives`).then(safeJson),
         fetch(`${API_URL}/gifts`).then(safeJson),
@@ -312,6 +353,7 @@ export default function MystraPlatformPage() {
         fetch(`${API_URL}/events`).then(safeJson),
         fetch(`${API_URL}/marketplace/products`).then(safeJson),
         fetch(`${API_URL}/services`).then(safeJson),
+        fetch(`${API_URL}/subscriptions/plans`).then(safeJson),
       ]);
 
       if (feedR.error && !feedR.posts) {
@@ -336,6 +378,7 @@ export default function MystraPlatformPage() {
       setEvents(eventsR.events || []);
       setProducts(prodR.products || []);
       setServices(servR.services || []);
+      setSubscriptionPlans(plansR.plans || []);
     } catch (e) {
       console.error(e);
     }
@@ -347,25 +390,34 @@ export default function MystraPlatformPage() {
 
     try {
       const headers = { Authorization: `Bearer ${activeToken}` };
-      const [meR, walletR, msgR, notifR] = await Promise.all([
-        fetch(`${API_URL}/auth/me`, { headers }).then((r) => r.json()),
-        fetch(`${API_URL}/wallet/me`, { headers }).then((r) => r.json()),
-        fetch(`${API_URL}/messages`, { headers }).then((r) => r.json()),
-        fetch(`${API_URL}/notifications`, { headers }).then((r) => r.json()),
+      const [meR, walletR, msgR, notifR, ordersR] = await Promise.all([
+        fetch(`${API_URL}/auth/me`, { headers }).then(safeJson),
+        fetch(`${API_URL}/wallet/me`, { headers }).then(safeJson),
+        fetch(`${API_URL}/messages`, { headers }).then(safeJson),
+        fetch(`${API_URL}/notifications`, { headers }).then(safeJson),
+        fetch(`${API_URL}/marketplace/my-orders`, { headers }).then(safeJson),
       ]);
 
-      if (meR.user) setCurrentUser(meR.user);
+      if (meR.user) {
+        setCurrentUser(meR.user);
+        setEditProfileName(meR.user.displayName || '');
+        setEditProfileBio(meR.user.bio || '');
+        setEditProfileTradition(meR.user.tradition || '');
+        setEditProfilePix(meR.user.pixKey || '');
+      }
       if (walletR.wallet) {
         setWalletData(walletR.wallet);
         setWalletTransactions(walletR.transactions || []);
       }
       setMessages(msgR.messages || []);
       setNotifications(notifR.notifications || []);
+      setMyOrders(ordersR.orders || []);
+      setMyBookings(ordersR.bookings || []);
 
       if (meR.user && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(meR.user.role)) {
         const admR = await fetch(`${API_URL}/admin/dashboard`, { headers });
         if (admR.ok) {
-          const admJson = await admR.json();
+          const admJson = await safeJson(admR);
           setAdminData(admJson);
         }
       } else {
@@ -627,6 +679,257 @@ export default function MystraPlatformPage() {
       setCommentInput('');
       notify('Comentário publicado!');
       await refreshPublicData();
+    }
+  }
+
+  async function handleOpenPublicProfile(username: string) {
+    try {
+      const res = await fetch(`${API_URL}/users/${encodeURIComponent(username)}/profile`);
+      const data = await safeJson(res);
+      if (res.ok && data.profile) {
+        setPublicProfile(data.profile);
+      } else {
+        notify('Perfil não encontrado', data.error || 'Tente novamente.', 'error');
+      }
+    } catch (err: any) {
+      notify('Erro ao abrir perfil', err.message, 'error');
+    }
+  }
+
+  async function handleUnlockExclusivePost(postId: string) {
+    if (!token) {
+      notify('Entre na sua conta', 'Faça login para desbloquear conteúdos exclusivos.');
+      setSection('auth');
+      return;
+    }
+    const res = await fetch(`${API_URL}/posts/${postId}/unlock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setUnlockedPostIds((prev) => ({ ...prev, [postId]: true }));
+      const c = data.commissionBreakdown;
+      notify(
+        'Conteúdo Exclusivo Desbloqueado!',
+        `Comissão MYSTRA (${(c.appliedPercentageBps / 100).toFixed(1)}%): R$ ${(c.platformCommissionCents / 100).toFixed(2)} | Líquido Criador: R$ ${(c.creatorNetAmountCents / 100).toFixed(2)}`
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro ao desbloquear', data.error || 'Tente novamente.', 'error');
+    }
+  }
+
+  async function handleStartLive(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) {
+      setStartLiveModalOpen(false);
+      setSection('auth');
+      return;
+    }
+    if (!newLiveTitle.trim()) return;
+    let stream: MediaStream | null = null;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true }).catch(() => null);
+      }
+    } catch {
+      stream = null;
+    }
+
+    const res = await fetch(`${API_URL}/lives`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ title: newLiveTitle.trim(), tradition: newLiveTradition }),
+    });
+    const data = await safeJson(res);
+    if (res.ok && data.live) {
+      if (stream) setLocalCameraStream(stream);
+      setSelectedLive(data.live);
+      setNewLiveTitle('');
+      setStartLiveModalOpen(false);
+      notify(
+        'MYSTRA LIVE Iniciada!',
+        stream ? 'Câmera e microfone conectados ao vivo.' : 'Sala ao vivo criada com chat e presentes em tempo real.'
+      );
+      await refreshPublicData();
+    } else {
+      stream?.getTracks().forEach((t) => t.stop());
+      notify('Erro ao iniciar live', data.error || 'Tente novamente.', 'error');
+    }
+  }
+
+  async function handleEndLive(liveId: string) {
+    if (!token) return;
+    const res = await fetch(`${API_URL}/lives/${liveId}/end`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      if (localCameraStream) {
+        localCameraStream.getTracks().forEach((t) => t.stop());
+        setLocalCameraStream(null);
+      }
+      setSelectedLive(null);
+      notify('Transmissão encerrada', 'Obrigado por transmitir na MYSTRA LIVE.');
+      await refreshPublicData();
+    }
+  }
+
+  async function handleCreateMarketplaceItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return setSection('auth');
+    const priceCents = Math.round((parseFloat(sellPriceReais) || 0) * 100);
+    const endpoint = sellKind === 'PRODUCT' ? '/marketplace/products' : '/services';
+    const body =
+      sellKind === 'PRODUCT'
+        ? {
+            title: sellTitle,
+            description: sellDescription,
+            category: sellCategory,
+            priceCents,
+            isDigital: sellIsDigital,
+            productType: sellCategory.includes('Livro')
+              ? 'BOOK'
+              : sellCategory.includes('Curso')
+              ? 'COURSE'
+              : 'ESOTERIC_ITEM',
+          }
+        : {
+            title: sellTitle,
+            description: sellDescription,
+            category: sellCategory,
+            priceCents,
+            durationMinutes: 60,
+          };
+
+    const res = await fetch(`${API_URL}${endpoint}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setSellTitle('');
+      setSellDescription('');
+      setSellModalOpen(false);
+      notify(
+        sellKind === 'PRODUCT' ? 'Item publicado no Marketplace!' : 'Consulta oracular publicada!',
+        'Já disponível para todos os usuários da MYSTRA.'
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro ao publicar item', data.error || 'Verifique os campos.', 'error');
+    }
+  }
+
+  async function handleUpdateProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const res = await fetch(`${API_URL}/users/profile`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        displayName: editProfileName,
+        bio: editProfileBio,
+        tradition: editProfileTradition,
+        pixKey: editProfilePix,
+        documentCpfCnpj: editProfileDoc || undefined,
+        isCreator: true,
+      }),
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setCurrentUser(data.user);
+      notify('Perfil e KYC atualizados!', 'Sua conta de Criador e Chave Pix foram salvas.');
+      await refreshAllData();
+    } else {
+      notify('Erro ao atualizar perfil', data.error || 'Tente novamente.', 'error');
+    }
+  }
+
+  async function handleCreateSubscriptionPlan(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const priceCents = Math.round((parseFloat(newPlanPriceReais) || 0) * 100);
+    const res = await fetch(`${API_URL}/subscriptions/plans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name: newPlanName, description: newPlanDesc, priceCents }),
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setNewPlanName('');
+      setNewPlanDesc('');
+      notify('Clube de Assinatura criado!', 'Seus seguidores já podem assinar.');
+      await refreshAllData();
+    } else {
+      notify('Erro ao criar plano', data.error || 'Valor mínimo R$ 5,00.', 'error');
+    }
+  }
+
+  async function handleSubscribePlan(plan: any) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/subscriptions/subscribe`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ planId: plan.id }),
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      const c = data.commissionBreakdown;
+      notify(
+        `Assinatura Ativa: ${plan.name}!`,
+        `Comissão MYSTRA (${(c.appliedPercentageBps / 100).toFixed(1)}%): R$ ${(c.platformCommissionCents / 100).toFixed(2)} | Líquido Criador: R$ ${(c.creatorNetAmountCents / 100).toFixed(2)}`
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro ao assinar', data.error || 'Tente novamente.', 'error');
+    }
+  }
+
+  async function handleSubmitReport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !reportTarget) return setSection('auth');
+    const res = await fetch(`${API_URL}/reports`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        targetType: reportTarget.targetType,
+        targetId: reportTarget.targetId,
+        reportedUserId: reportTarget.reportedUserId,
+        reasonCategory: reportCategory,
+        description: reportDescription,
+      }),
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setReportTarget(null);
+      setReportDescription('');
+      notify('Denúncia enviada à Moderação', 'Nossa equipe humana analisará o caso com prioridade.');
+    } else {
+      notify('Erro ao enviar denúncia', data.error || 'Descreva o motivo.', 'error');
+    }
+  }
+
+  async function handleModerateReport(reportId: string, status: 'ACTION_TAKEN' | 'DISMISSED') {
+    if (!token) return;
+    const notes = modDecisionNotes[reportId]?.trim();
+    if (!notes) {
+      notify('Justificativa obrigatória', 'Escreva a justificativa humana da decisão antes de concluir.', 'error');
+      return;
+    }
+    const res = await fetch(`${API_URL}/admin/reports/${reportId}/moderate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ status, decisionNotes: notes }),
+    });
+    if (res.ok) {
+      notify('Decisão registrada com sucesso!', 'Operação gravada no Log de Auditoria.');
+      await refreshAllData();
     }
   }
 
@@ -1405,18 +1708,45 @@ export default function MystraPlatformPage() {
                       </div>
                     )}
 
-                    {/* Topo do Player: Para Você | Seguindo | Badge de Tradição + Botão Som */}
+                    {/* Topo do Player: Para Você | Seguindo | Som | Tradição */}
                     <div className="absolute top-4 inset-x-4 flex items-center justify-between z-20">
-                      <div className="flex items-center gap-3 bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10">
-                        <span className="text-xs font-bold text-[#F5D061] border-b-2 border-[#D4AF37] pb-0.5">
+                      <div className="flex items-center gap-3 bg-black/65 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/15">
+                        <button
+                          onClick={() => {
+                            setFeedTab('for_you');
+                            setActivePostIndex(0);
+                            refreshPublicData(selectedTradition, searchQuery, 'for_you');
+                          }}
+                          className={`text-xs font-bold transition ${
+                            feedTab === 'for_you'
+                              ? 'text-[#F5D061] border-b-2 border-[#D4AF37] pb-0.5'
+                              : 'text-white/70 hover:text-white'
+                          }`}
+                        >
                           Para você
-                        </span>
-                        <span className="text-xs text-white/70">
-                          {currentPost.mediaType === 'IMAGE' ? 'Foto' : 'Vídeo'}
-                        </span>
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (!currentUser) {
+                              notify('Entre na sua conta', 'Faça login para ver publicações de quem você segue.');
+                              setSection('auth');
+                              return;
+                            }
+                            setFeedTab('following');
+                            setActivePostIndex(0);
+                            refreshPublicData(selectedTradition, searchQuery, 'following', currentUser);
+                          }}
+                          className={`text-xs font-bold transition ${
+                            feedTab === 'following'
+                              ? 'text-[#F5D061] border-b-2 border-[#D4AF37] pb-0.5'
+                              : 'text-white/70 hover:text-white'
+                          }`}
+                        >
+                          Seguindo
+                        </button>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5">
                         {currentPost.mediaType !== 'IMAGE' && currentPost.videoUrl && !failedVideoIds[currentPost.id] && (
                           <button
                             onClick={() => setIsMuted((m) => !m)}
@@ -1426,7 +1756,21 @@ export default function MystraPlatformPage() {
                             {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#F5D061]" />}
                           </button>
                         )}
-                        <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#2E1065]/90 border border-[#D4AF37]/50 text-[#F5D061] max-w-[140px] truncate">
+                        <button
+                          onClick={() =>
+                            setReportTarget({
+                              targetType: 'POST',
+                              targetId: currentPost.id,
+                              reportedUserId: currentPost.author?.id,
+                              label: `Publicação de @${currentPost.author?.username}`,
+                            })
+                          }
+                          title="Denunciar conteúdo"
+                          className="w-8 h-8 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white/80 hover:border-rose-500 hover:text-rose-400"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#2E1065]/90 border border-[#D4AF37]/50 text-[#F5D061] max-w-[125px] truncate">
                           {currentPost.traditionTag}
                         </span>
                       </div>
@@ -1556,34 +1900,50 @@ export default function MystraPlatformPage() {
 
                     {/* Informações Inferiores do Vídeo */}
                     <div className="absolute bottom-4 left-4 right-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-3 rounded-2xl">
-                      <div className="flex items-center gap-2 mb-1.5">
+                      <button
+                        onClick={() => currentPost.author?.username && handleOpenPublicProfile(currentPost.author.username)}
+                        className="flex items-center gap-2 mb-1.5 text-left group"
+                      >
                         <img
-                          src={currentPost.author?.avatarUrl}
+                          src={
+                            currentPost.author?.avatarUrl ||
+                            'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'
+                          }
                           alt={currentPost.author?.displayName}
                           className="w-9 h-9 rounded-full border border-[#D4AF37] object-cover"
                         />
                         <div>
                           <div className="flex items-center gap-1">
-                            <span className="font-bold text-sm text-white">@{currentPost.author?.username}</span>
+                            <span className="font-bold text-sm text-white group-hover:text-[#F5D061] transition">
+                              @{currentPost.author?.username}
+                            </span>
                             {currentPost.author?.isVerified && (
                               <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
                             )}
                           </div>
                           {currentPost.spiritualCenter && (
                             <span className="text-[11px] text-[#F5D061] block">
-                              🏛️ {currentPost.spiritualCenter.name}
+                              {currentPost.spiritualCenter.name}
                             </span>
                           )}
                         </div>
-                      </div>
+                      </button>
                       <p className="text-xs text-[#F8F5FF] line-clamp-3 leading-relaxed">
                         {currentPost.caption}
                       </p>
-                      {currentPost.visibility === 'PAY_PER_VIEW' && (
-                        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-black font-bold text-[11px]">
-                          <Lock className="w-3.5 h-3.5" /> Conteúdo Exclusivo • R${' '}
+                      {currentPost.visibility === 'PAY_PER_VIEW' && !unlockedPostIds[currentPost.id] && (
+                        <button
+                          onClick={() => handleUnlockExclusivePost(currentPost.id)}
+                          className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg mystra-gold-gradient text-black font-bold text-[11px] hover:brightness-110"
+                        >
+                          <Lock className="w-3.5 h-3.5" /> Desbloquear Exclusivo • R${' '}
                           {(currentPost.priceCents / 100).toFixed(2)}
-                        </div>
+                        </button>
+                      )}
+                      {unlockedPostIds[currentPost.id] && (
+                        <span className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-950/90 border border-emerald-500 text-emerald-300 font-bold text-[11px]">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Conteúdo Exclusivo Liberado
+                        </span>
                       )}
                     </div>
                   </div>
@@ -1723,6 +2083,30 @@ export default function MystraPlatformPage() {
                   </div>
                 </div>
               </div>
+            ) : apiStatus === 'online' && posts.length === 0 ? (
+              <div className="mystra-card rounded-3xl p-10 text-center max-w-md mx-auto my-12">
+                <p className="font-display text-lg text-[#F5D061] font-bold">
+                  {feedTab === 'following'
+                    ? 'Você ainda não segue ninguém com publicações'
+                    : 'Nenhuma publicação encontrada'}
+                </p>
+                <p className="text-xs text-[#9E92B5] mt-2 mb-5">
+                  {feedTab === 'following'
+                    ? 'Siga criadores no feed Para Você para acompanhar as novidades aqui.'
+                    : 'Limpe os filtros de busca ou publique o primeiro conteúdo.'}
+                </p>
+                <button
+                  onClick={() => {
+                    setFeedTab('for_you');
+                    setSelectedTradition('Todas');
+                    setSearchQuery('');
+                    refreshPublicData('Todas', '', 'for_you');
+                  }}
+                  className="px-5 py-2.5 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs"
+                >
+                  Voltar para Para Você
+                </button>
+              </div>
             ) : apiStatus === 'error' ? (
               <div className="mystra-card rounded-3xl p-10 text-center max-w-md mx-auto my-12">
                 <p className="font-display text-lg text-[#F5D061] font-bold">Servidor MYSTRA acordando...</p>
@@ -1759,7 +2143,16 @@ export default function MystraPlatformPage() {
                   Transmissões ao vivo em andamento com chat em tempo real, convidados e presentes virtuais animados.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 items-center">
+                <button
+                  onClick={() => {
+                    if (!token) return setSection('auth');
+                    setStartLiveModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-xs flex items-center gap-1.5 shadow-lg hover:brightness-110"
+                >
+                  <Video className="w-4 h-4" /> Iniciar Minha Live
+                </button>
                 {lives.map((lv) => (
                   <button
                     key={lv.id}
@@ -1770,7 +2163,7 @@ export default function MystraPlatformPage() {
                         : 'bg-[#110D1A] text-[#D1C7E0] border-white/15'
                     }`}
                   >
-                    🔴 {lv.host?.displayName?.replace(' [DEMO]', '')} ({lv.viewerCountCurrent})
+                    AO VIVO: {lv.host?.displayName?.replace(' [DEMO]', '')} ({lv.viewerCountCurrent})
                   </button>
                 ))}
               </div>
@@ -1781,7 +2174,19 @@ export default function MystraPlatformPage() {
                 {/* Player da Live */}
                 <div className="lg:col-span-7">
                   <div className="relative aspect-[9/14] max-h-[680px] w-full rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/50 shadow-2xl">
-                    {selectedLive.playbackUrl && !failedVideoIds[selectedLive.id] ? (
+                    {localCameraStream && selectedLive.hostId === currentUser?.id ? (
+                      <video
+                        ref={(el) => {
+                          if (el && el.srcObject !== localCameraStream) {
+                            el.srcObject = localCameraStream;
+                          }
+                        }}
+                        className="w-full h-full object-cover"
+                        autoPlay
+                        muted
+                        playsInline
+                      />
+                    ) : selectedLive.playbackUrl && !failedVideoIds[selectedLive.id] ? (
                       <video
                         key={selectedLive.id}
                         src={selectedLive.playbackUrl}
@@ -1826,18 +2231,29 @@ export default function MystraPlatformPage() {
                         <h3 className="text-sm font-extrabold text-white">{selectedLive.title}</h3>
                         <p className="text-xs text-[#A79EB8]">Host: @{selectedLive.host?.username}</p>
                       </div>
-                      <button
-                        onClick={() =>
-                          setGiftModalTarget({
-                            receiverId: selectedLive.host.id,
-                            receiverName: selectedLive.host.displayName,
-                            liveStreamId: selectedLive.id,
-                          })
-                        }
-                        className="px-4 py-3 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs flex items-center gap-2 shadow-lg hover:scale-105 transition"
-                      >
-                        <Gift className="w-4 h-4" /> Enviar Presente
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {currentUser &&
+                          (selectedLive.hostId === currentUser.id || ['OWNER', 'ADMIN', 'MODERATOR'].includes(currentUser.role)) && (
+                            <button
+                              onClick={() => handleEndLive(selectedLive.id)}
+                              className="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1"
+                            >
+                              <VideoOff className="w-3.5 h-3.5" /> Encerrar
+                            </button>
+                          )}
+                        <button
+                          onClick={() =>
+                            setGiftModalTarget({
+                              receiverId: selectedLive.host.id,
+                              receiverName: selectedLive.host.displayName,
+                              liveStreamId: selectedLive.id,
+                            })
+                          }
+                          className="px-4 py-3 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs flex items-center gap-2 shadow-lg hover:scale-105 transition"
+                        >
+                          <Gift className="w-4 h-4" /> Enviar Presente
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -2136,7 +2552,7 @@ export default function MystraPlatformPage() {
                   Livros, Grimórios, Baralhos de Tarot, Búzios, Produtos Esotéricos, Cursos e Agendamento de Leituras.
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2 items-center">
                 <button
                   onClick={() => setMarketSubTab('products')}
                   className={`px-4 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
@@ -2156,6 +2572,27 @@ export default function MystraPlatformPage() {
                   }`}
                 >
                   <Moon className="w-3.5 h-3.5" strokeWidth={1.7} /> Consultas, Tarot &amp; Búzios ({services.length})
+                </button>
+                {currentUser && (
+                  <button
+                    onClick={() => setMarketSubTab('my_orders')}
+                    className={`px-4 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
+                      marketSubTab === 'my_orders'
+                        ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37]'
+                        : 'bg-[#100B18] text-white border-white/15'
+                    }`}
+                  >
+                    <Package className="w-3.5 h-3.5" strokeWidth={1.7} /> Meus Pedidos ({myOrders.length + myBookings.length})
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    if (!token) return setSection('auth');
+                    setSellModalOpen(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#2E1065] hover:bg-[#3B1580] border border-[#D4AF37]/60 text-[#F5D061] font-bold text-xs flex items-center gap-1.5 transition"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" /> Anunciar Produto / Consulta
                 </button>
               </div>
             </div>
@@ -2222,7 +2659,7 @@ export default function MystraPlatformPage() {
                       </div>
                       <h3 className="text-base font-extrabold text-[#F5D061]">{srv.title}</h3>
                       <p className="text-xs text-[#D1C7E0] mt-2 leading-relaxed">{srv.description}</p>
-                      <p className="text-xs text-[#A79EB8] mt-3">⏱️ Duração: {srv.durationMinutes} minutos (Vídeo Ao Vivo)</p>
+                      <p className="text-xs text-[#A79EB8] mt-3">Duração: {srv.durationMinutes} minutos (Vídeo Ao Vivo)</p>
                     </div>
 
                     <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between">
@@ -2231,13 +2668,69 @@ export default function MystraPlatformPage() {
                       </span>
                       <button
                         onClick={() => handleBookConsultation(srv)}
-                        className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                        className="px-4 py-2.5 rounded-xl mystra-gold-gradient text-black font-extrabold text-xs"
                       >
                         Agendar Sessão
                       </button>
                     </div>
                   </div>
                 ))}
+              </div>
+            )}
+
+            {marketSubTab === 'my_orders' && (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="mystra-card rounded-2xl p-5">
+                  <h3 className="font-display text-base font-bold text-[#F5D061] mb-3">
+                    Pedidos de Produtos &amp; Cursos ({myOrders.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {myOrders.length === 0 ? (
+                      <p className="text-xs text-[#9E92B5]">Nenhum pedido registrado ainda.</p>
+                    ) : (
+                      myOrders.map((ord: any) => (
+                        <div key={ord.id} className="bg-[#1A1228] p-3.5 rounded-xl border border-white/10 text-xs">
+                          <div className="flex justify-between font-bold text-white">
+                            <span>{ord.product?.title}</span>
+                            <span className="text-[#F5D061]">R$ {(ord.totalPriceCents / 100).toFixed(2)}</span>
+                          </div>
+                          <p className="text-[#9E92B5] mt-1">
+                            Status: <strong className="text-emerald-400">{ord.deliveryStatus}</strong> • Rastreio/Acesso:{' '}
+                            <span className="font-mono text-white">{ord.trackingCode}</span>
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                <div className="mystra-card rounded-2xl p-5">
+                  <h3 className="font-display text-base font-bold text-[#F5D061] mb-3">
+                    Consultas Agendadas ({myBookings.length})
+                  </h3>
+                  <div className="space-y-2.5">
+                    {myBookings.length === 0 ? (
+                      <p className="text-xs text-[#9E92B5]">Nenhuma consulta agendada.</p>
+                    ) : (
+                      myBookings.map((b: any) => (
+                        <div key={b.id} className="bg-[#1A1228] p-3.5 rounded-xl border border-white/10 text-xs">
+                          <div className="flex justify-between font-bold text-white">
+                            <span>{b.service?.title}</span>
+                            <span className="text-emerald-400">R$ {(b.priceCents / 100).toFixed(2)}</span>
+                          </div>
+                          <p className="text-[#9E92B5] mt-1">
+                            Oraculista: @{b.host?.username} • Status: {b.status}
+                          </p>
+                          {b.meetingRoomUrl && (
+                            <p className="text-[11px] text-[#F5D061] mt-1 truncate">
+                              Sala Virtual: {b.meetingRoomUrl}
+                            </p>
+                          )}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -2661,46 +3154,149 @@ export default function MystraPlatformPage() {
         )}
 
         {/* ===================================================================
-            TELA 12: PERFIL DO CRIADOR & PLANOS DE ASSINATURA (Ref. Imagens 4 e 11)
+            TELA 12: PERFIL DO CRIADOR, KYC PIX & CLUBES DE ASSINATURA REAIS
            =================================================================== */}
         {section === 'profile' && currentUser && (
           <div className="p-6 max-w-5xl mx-auto space-y-6">
-            <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-3xl p-6 flex flex-col md:flex-row items-center gap-6">
+            <div className="mystra-card border-[#D4AF37]/40 rounded-3xl p-6 flex flex-col md:flex-row items-center gap-6">
               <img
-                src={currentUser.avatarUrl}
+                src={
+                  currentUser.avatarUrl ||
+                  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200'
+                }
                 alt={currentUser.displayName}
                 className="w-24 h-24 rounded-full border-2 border-[#D4AF37] object-cover"
               />
               <div className="flex-1 text-center md:text-left">
                 <div className="flex items-center justify-center md:justify-start gap-2">
-                  <h2 className="text-2xl font-black text-white">{currentUser.displayName}</h2>
+                  <h2 className="font-display text-2xl font-bold text-white">{currentUser.displayName}</h2>
                   {currentUser.isVerified && <CheckCircle2 className="w-5 h-5 text-[#D4AF37]" />}
                 </div>
                 <p className="text-sm text-[#F5D061] font-semibold">
                   @{currentUser.username} • {currentUser.tradition}
                 </p>
-                <p className="text-xs text-[#D1C7E0] mt-2 max-w-xl">{currentUser.bio}</p>
+                <p className="text-xs text-[#D1C7E0] mt-2 max-w-xl">{currentUser.bio || 'Sem biografia cadastrada.'}</p>
+                <div className="flex flex-wrap gap-3 mt-3 justify-center md:justify-start text-xs text-[#9E92B5]">
+                  <span>Papel: <strong className="text-[#F5D061]">{currentUser.role}</strong></span>
+                  <span>KYC Monetização: <strong className="text-emerald-400">{currentUser.kycStatus}</strong></span>
+                </div>
               </div>
             </div>
 
-            {/* Planos de Assinatura (Inspirado na Tela 11 da imagem de referência, mas sem cobrar do criador para começar!) */}
-            <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-3xl p-6">
-              <h3 className="text-lg font-black text-[#F5D061] mb-1">
-                Clubes de Assinatura de Criadores & Contas MYSTRA
+            {/* Formulário de Edição de Perfil, Ativação Gratuita de Criador & KYC Pix */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <form onSubmit={handleUpdateProfile} className="mystra-card rounded-3xl p-6 space-y-3">
+                <h3 className="font-display text-lg font-bold text-[#F5D061]">
+                  Editar Perfil &amp; Ativar Monetização (KYC / Pix)
+                </h3>
+                <p className="text-xs text-[#9E92B5]">
+                  Conta de criador é gratuita para começar. Cadastre seu CPF/CNPJ e Chave Pix para liberar saques.
+                </p>
+                <input
+                  type="text"
+                  value={editProfileName}
+                  onChange={(e) => setEditProfileName(e.target.value)}
+                  placeholder="Nome de exibição"
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                />
+                <input
+                  type="text"
+                  value={editProfileTradition}
+                  onChange={(e) => setEditProfileTradition(e.target.value)}
+                  placeholder="Tradição / Vertente espiritual"
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                />
+                <textarea
+                  rows={2}
+                  value={editProfileBio}
+                  onChange={(e) => setEditProfileBio(e.target.value)}
+                  placeholder="Sua biografia espiritual..."
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={editProfileDoc}
+                    onChange={(e) => setEditProfileDoc(e.target.value)}
+                    placeholder="CPF ou CNPJ (KYC)"
+                    className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={editProfilePix}
+                    onChange={(e) => setEditProfilePix(e.target.value)}
+                    placeholder="Chave Pix titular"
+                    className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl mystra-gold-gradient text-black font-extrabold text-xs"
+                >
+                  Salvar Perfil e Chave Pix
+                </button>
+              </form>
+
+              <form onSubmit={handleCreateSubscriptionPlan} className="mystra-card rounded-3xl p-6 space-y-3">
+                <h3 className="font-display text-lg font-bold text-[#F5D061]">
+                  Criar Meu Clube de Assinatura
+                </h3>
+                <p className="text-xs text-[#9E92B5]">
+                  Ofereça conteúdos exclusivos, lives fechadas e comunidade VIP com cobrança mensal para seguidores.
+                </p>
+                <input
+                  type="text"
+                  value={newPlanName}
+                  onChange={(e) => setNewPlanName(e.target.value)}
+                  placeholder="Nome do Clube (ex: Círculo da Lua)"
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  required
+                />
+                <input
+                  type="number"
+                  step="0.50"
+                  min="5"
+                  value={newPlanPriceReais}
+                  onChange={(e) => setNewPlanPriceReais(e.target.value)}
+                  placeholder="Mensalidade (R$)"
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  required
+                />
+                <textarea
+                  rows={2}
+                  value={newPlanDesc}
+                  onChange={(e) => setNewPlanDesc(e.target.value)}
+                  placeholder="Benefícios inclusos para assinantes..."
+                  className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                  required
+                />
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-[#2E1065] hover:bg-[#3B1580] border border-[#D4AF37] text-[#F5D061] font-extrabold text-xs"
+                >
+                  Publicar Clube de Assinatura
+                </button>
+              </form>
+            </div>
+
+            {/* Clubes de Assinatura Ativos (Reais do Banco) */}
+            <div className="mystra-card border-[#D4AF37]/30 rounded-3xl p-6">
+              <h3 className="font-display text-lg font-bold text-[#F5D061] mb-1">
+                Clubes de Assinatura de Criadores &amp; Conta Base Gratuita
               </h3>
               <p className="text-xs text-[#A79EB8] mb-5">
-                Conforme a regra da MYSTRA: criar conta, publicar vídeos e fazer lives é 100% gratuito. Criadores podem oferecer clubes de assinatura para seus seguidores.
+                Criar conta, publicar vídeos e fazer lives é 100% gratuito. Abaixo estão os clubes pagos opcionais de criadores:
               </p>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="bg-[#1C142B] border border-white/15 rounded-2xl p-5 flex flex-col justify-between">
+                <div className="bg-[#160F24] border border-white/15 rounded-2xl p-5 flex flex-col justify-between">
                   <div>
-                    <span className="text-xs font-bold text-[#A79EB8]">Conta Pública & Criador Base</span>
+                    <span className="text-xs font-bold text-[#A79EB8]">Conta Pública &amp; Criador Base</span>
                     <h4 className="text-2xl font-black text-white mt-1">R$ 0,00 / mês</h4>
                     <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
                       <li>✓ Assistir vídeos, lives e participar de comunidades</li>
-                      <li>✓ Publicar vídeos e realizar MYSTRA LIVE gratuitamente</li>
-                      <li>✓ Receber presentes virtuais e vender no Marketplace</li>
+                      <li>✓ Publicar vídeos/fotos e realizar MYSTRA LIVE grátis</li>
+                      <li>✓ Receber presentes e vender no Marketplace</li>
                     </ul>
                   </div>
                   <div className="mt-5 py-2.5 text-center rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
@@ -2708,41 +3304,29 @@ export default function MystraPlatformPage() {
                   </div>
                 </div>
 
-                <div className="bg-[#1C142B] border border-[#D4AF37]/50 rounded-2xl p-5 flex flex-col justify-between">
-                  <div>
-                    <span className="text-xs font-bold text-[#F5D061]">Clube Filhos de Fé (Assinatura de Seguidor)</span>
-                    <h4 className="text-2xl font-black text-[#F5D061] mt-1">R$ 19,90 / mês</h4>
-                    <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
-                      <li>✓ Vídeos exclusivos de estudos semanais</li>
-                      <li>✓ Insígnia dourada no chat da MYSTRA LIVE</li>
-                      <li>✓ Comunidade fechada de iniciados</li>
-                    </ul>
-                  </div>
-                  <button
-                    onClick={() => notify('Assinatura ativada!', 'Comissão da MYSTRA calculada automaticamente.')}
-                    className="mt-5 w-full py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                {subscriptionPlans.map((plan) => (
+                  <div
+                    key={plan.id}
+                    className="bg-gradient-to-b from-[#2E1065]/45 to-[#160F24] border border-[#D4AF37]/60 rounded-2xl p-5 flex flex-col justify-between"
                   >
-                    Assinar Clube do Criador
-                  </button>
-                </div>
-
-                <div className="bg-gradient-to-b from-[#2E1065]/60 to-[#1C142B] border-2 border-[#D4AF37] rounded-2xl p-5 flex flex-col justify-between">
-                  <div>
-                    <span className="text-xs font-bold text-[#F5D061]">Círculo Iniciático Grimório Noctis</span>
-                    <h4 className="text-2xl font-black text-white mt-1">R$ 29,90 / mês</h4>
-                    <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
-                      <li>✓ Acesso a todas as aulas e PDFs exclusivos</li>
-                      <li>✓ Lives fechadas em todas as Luas Cheias</li>
-                      <li>✓ Prioridade na agenda de Tarot e Búzios</li>
-                    </ul>
+                    <div>
+                      <span className="text-xs font-bold text-[#F5D061]">
+                        @{plan.creator?.username} • {plan._count?.subscriptions || 0} assinantes
+                      </span>
+                      <h4 className="text-lg font-bold text-white mt-1">{plan.name}</h4>
+                      <p className="text-2xl font-black text-[#F5D061] mt-1">
+                        R$ {(plan.priceCents / 100).toFixed(2)} / mês
+                      </p>
+                      <p className="text-xs text-[#D1C7E0] mt-3 leading-relaxed">{plan.description}</p>
+                    </div>
+                    <button
+                      onClick={() => handleSubscribePlan(plan)}
+                      className="mt-5 w-full py-2.5 rounded-xl mystra-gold-gradient text-black font-extrabold text-xs hover:brightness-110"
+                    >
+                      Assinar Clube Agora
+                    </button>
                   </div>
-                  <button
-                    onClick={() => notify('Assinatura VIP ativada!')}
-                    className="mt-5 w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs"
-                  >
-                    Assinar Círculo Iniciático
-                  </button>
-                </div>
+                ))}
               </div>
             </div>
           </div>
@@ -3235,10 +3819,34 @@ export default function MystraPlatformPage() {
                             </span>
                           </div>
                           <p className="text-sm text-white mt-2">{rep.description}</p>
-                          {rep.decisionNotes && (
+                          {rep.decisionNotes ? (
                             <p className="text-xs text-emerald-400 mt-2">
                               Decisão Fundamentada: {rep.decisionNotes}
                             </p>
+                          ) : (
+                            <div className="mt-3 pt-3 border-t border-white/10 flex flex-col sm:flex-row gap-2">
+                              <input
+                                type="text"
+                                value={modDecisionNotes[rep.id] || ''}
+                                onChange={(e) =>
+                                  setModDecisionNotes((prev) => ({ ...prev, [rep.id]: e.target.value }))
+                                }
+                                placeholder="Justificativa humana obrigatória (ex: Violação das Diretrizes / Conteúdo lícito)"
+                                className="flex-1 bg-[#110D1A] border border-[#D4AF37]/30 rounded-xl px-3 py-2 text-xs text-white"
+                              />
+                              <button
+                                onClick={() => handleModerateReport(rep.id, 'ACTION_TAKEN')}
+                                className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shrink-0"
+                              >
+                                Aplicar Ação
+                              </button>
+                              <button
+                                onClick={() => handleModerateReport(rep.id, 'DISMISSED')}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-500 text-black font-bold text-xs shrink-0"
+                              >
+                                Arquivar
+                              </button>
+                            </div>
                           )}
                         </div>
                       ))}
@@ -3546,6 +4154,270 @@ export default function MystraPlatformPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MODAL PERFIL PÚBLICO DO CRIADOR (AO CLICAR NO @USERNAME NO FEED) */}
+      {publicProfile && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#100B18] border-2 border-[#D4AF37] rounded-3xl max-w-2xl w-full p-6 shadow-2xl max-h-[88vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div className="flex items-center gap-4">
+                <img
+                  src={publicProfile.avatarUrl || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150'}
+                  alt={publicProfile.displayName}
+                  className="w-16 h-16 rounded-full border-2 border-[#D4AF37] object-cover"
+                />
+                <div>
+                  <h3 className="font-display text-lg font-bold text-white flex items-center gap-1.5">
+                    {publicProfile.displayName}
+                    {publicProfile.isVerified && <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />}
+                  </h3>
+                  <p className="text-xs text-[#F5D061]">
+                    @{publicProfile.username} • {publicProfile.tradition}
+                  </p>
+                  <p className="text-[11px] text-[#9E92B5] mt-1">
+                    {publicProfile._count?.followers || 0} seguidores • {publicProfile._count?.following || 0} seguindo •{' '}
+                    {publicProfile._count?.posts || 0} publicações
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setPublicProfile(null)}
+                className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {publicProfile.bio && (
+              <p className="text-xs text-[#D1C7E0] mt-3 leading-relaxed">{publicProfile.bio}</p>
+            )}
+
+            <div className="flex gap-2 mt-4">
+              <button
+                onClick={() => handleFollowAuthor(publicProfile.id, publicProfile.displayName)}
+                className="px-4 py-2 rounded-xl mystra-gold-gradient text-black font-bold text-xs"
+              >
+                {followedAuthorIds[publicProfile.id] ? 'Seguindo' : 'Seguir Criador'}
+              </button>
+              <button
+                onClick={() => {
+                  setGiftModalTarget({
+                    receiverId: publicProfile.id,
+                    receiverName: publicProfile.displayName,
+                  });
+                  setPublicProfile(null);
+                }}
+                className="px-4 py-2 rounded-xl bg-[#2E1065] border border-[#D4AF37]/50 text-[#F5D061] font-bold text-xs"
+              >
+                Enviar Presente
+              </button>
+            </div>
+
+            {publicProfile.posts?.length > 0 && (
+              <div className="mt-5">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-[#9E92B5] mb-2.5">
+                  Publicações de @{publicProfile.username}
+                </h4>
+                <div className="grid grid-cols-3 gap-2">
+                  {publicProfile.posts.slice(0, 6).map((p: any) => (
+                    <button
+                      key={p.id}
+                      onClick={() => {
+                        const idx = posts.findIndex((item) => item.id === p.id);
+                        if (idx >= 0) setActivePostIndex(idx);
+                        setPublicProfile(null);
+                        setSection('feed');
+                      }}
+                      className="aspect-[9/12] rounded-xl overflow-hidden border border-[#D4AF37]/25 relative group"
+                    >
+                      <img src={p.thumbnailUrl} alt={p.caption} className="w-full h-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* MODAL INICIAR MYSTRA LIVE */}
+      {startLiveModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleStartLive}
+            className="bg-[#100B18] border-2 border-[#D4AF37] rounded-3xl max-w-md w-full p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-[#F5D061]">Iniciar MYSTRA LIVE</h3>
+              <button type="button" onClick={() => setStartLiveModalOpen(false)} className="text-white/70">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-[#9E92B5]">
+              Gratuito para todos os criadores. Conecta câmera/microfone se permitido e abre chat + presentes em tempo real.
+            </p>
+            <input
+              type="text"
+              value={newLiveTitle}
+              onChange={(e) => setNewLiveTitle(e.target.value)}
+              placeholder="Título da transmissão (ex: Tiragem de Tarot Ao Vivo)"
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+              required
+            />
+            <input
+              type="text"
+              value={newLiveTradition}
+              onChange={(e) => setNewLiveTradition(e.target.value)}
+              placeholder="Tradição / Tema"
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+            />
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl mystra-gold-gradient text-black font-extrabold text-xs"
+            >
+              Entrar Ao Vivo Agora
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL ANUNCIAR PRODUTO OU CONSULTA NO MARKETPLACE */}
+      {sellModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleCreateMarketplaceItem}
+            className="bg-[#100B18] border-2 border-[#D4AF37] rounded-3xl max-w-md w-full p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-[#F5D061]">Anunciar na MYSTRA</h3>
+              <button type="button" onClick={() => setSellModalOpen(false)} className="text-white/70">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setSellKind('PRODUCT')}
+                className={`flex-1 py-2 rounded-xl text-xs font-bold border ${
+                  sellKind === 'PRODUCT' ? 'mystra-gold-gradient text-black border-[#D4AF37]' : 'bg-[#160F24] text-white border-white/15'
+                }`}
+              >
+                Produto / Livro / Curso
+              </button>
+              <button
+                type="button"
+                onClick={() => setSellKind('SERVICE')}
+                className={`flex-1 py-2 rounded-xl text-xs font-bold border ${
+                  sellKind === 'SERVICE' ? 'mystra-gold-gradient text-black border-[#D4AF37]' : 'bg-[#160F24] text-white border-white/15'
+                }`}
+              >
+                Consulta / Oráculo
+              </button>
+            </div>
+            <input
+              type="text"
+              value={sellTitle}
+              onChange={(e) => setSellTitle(e.target.value)}
+              placeholder="Título do produto, curso ou consulta"
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+              required
+            />
+            <select
+              value={sellCategory}
+              onChange={(e) => setSellCategory(e.target.value)}
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+            >
+              <option value="Livros & Grimórios">Livros &amp; Grimórios</option>
+              <option value="Baralhos & Oráculos">Baralhos &amp; Oráculos</option>
+              <option value="Cartas & Búzios">Cartas &amp; Búzios</option>
+              <option value="Produtos Esotéricos & Artesanato">Produtos Esotéricos &amp; Artesanato</option>
+              <option value="Cursos & Workshops">Cursos &amp; Workshops</option>
+              <option value="Leitura de Cartas & Tarot">Consulta: Leitura de Cartas &amp; Tarot</option>
+              <option value="Leitura de Búzios">Consulta: Leitura de Búzios</option>
+            </select>
+            <input
+              type="number"
+              step="0.50"
+              min="5"
+              value={sellPriceReais}
+              onChange={(e) => setSellPriceReais(e.target.value)}
+              placeholder="Preço (R$)"
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+              required
+            />
+            <textarea
+              rows={3}
+              value={sellDescription}
+              onChange={(e) => setSellDescription(e.target.value)}
+              placeholder="Descrição completa..."
+              className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+              required
+            />
+            {sellKind === 'PRODUCT' && (
+              <label className="flex items-center gap-2 text-xs text-[#D1C7E0]">
+                <input
+                  type="checkbox"
+                  checked={sellIsDigital}
+                  onChange={(e) => setSellIsDigital(e.target.checked)}
+                  className="accent-[#D4AF37]"
+                />
+                Produto Digital / Curso Online (Entrega imediata)
+              </label>
+            )}
+            <button
+              type="submit"
+              className="w-full py-3 rounded-xl mystra-gold-gradient text-black font-extrabold text-xs"
+            >
+              Publicar Agora
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL DENUNCIAR CONTEÚDO / USUÁRIO */}
+      {reportTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="bg-[#100B18] border-2 border-rose-500/60 rounded-3xl max-w-md w-full p-6 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-base font-bold text-rose-400">
+                Denunciar — {reportTarget.label}
+              </h3>
+              <button type="button" onClick={() => setReportTarget(null)} className="text-white/70">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <select
+              value={reportCategory}
+              onChange={(e) => setReportCategory(e.target.value)}
+              className="w-full bg-[#160F24] border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white"
+            >
+              <option value="RELIGIOUS_INTOLERANCE">Intolerância / Discriminação Religiosa</option>
+              <option value="SCAM_FRAUD">Golpe, Fraude ou Extorsão Espiritual</option>
+              <option value="HARASSMENT">Assédio ou Ameaças</option>
+              <option value="MINOR_SAFETY">Risco a Menores</option>
+              <option value="ILLEGAL_CONTENT">Conteúdo Ilegal</option>
+              <option value="PRIVACY">Exposição de Dados Pessoais</option>
+            </select>
+            <textarea
+              rows={3}
+              value={reportDescription}
+              onChange={(e) => setReportDescription(e.target.value)}
+              placeholder="Descreva o ocorrido para análise humana da moderação..."
+              className="w-full bg-[#160F24] border border-white/15 rounded-xl px-3.5 py-2.5 text-xs text-white"
+              required
+            />
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs"
+            >
+              Enviar Denúncia
+            </button>
+          </form>
         </div>
       )}
     </div>

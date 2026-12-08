@@ -340,8 +340,72 @@ async function runTests() {
     assert.equal(mediaPostRes.data.post.videoUrl, uploadRes.data.url);
     console.log('   ✅ Passou! Upload real de mídia e streaming HTTP 206 validados.');
 
+    // 14. Perfil Público, Pay-Per-View, Clubes de Assinatura, Pedidos e Encerramento de Live
+    console.log('▶ [Teste 14] Testando Perfil Público, Pay-Per-View, Assinatura de Clube, Serviço e Encerrar Live...');
+    const pubProfRes = await apiRequest('/api/users/guardiao_7_encruzilhadas/profile');
+    assert.equal(pubProfRes.status, 200);
+    assert.ok(pubProfRes.data.profile.posts.length >= 1);
+
+    const ppvPostRes = await apiRequest('/api/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        caption: 'Ritual Fechado Exclusivo Pay-Per-View',
+        visibility: 'PAY_PER_VIEW',
+        priceCents: 2000,
+      }),
+    });
+    assert.equal(ppvPostRes.status, 201);
+
+    const unlockRes = await apiRequest(`/api/posts/${ppvPostRes.data.post.id}/unlock`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(unlockRes.status, 201);
+    assert.equal(unlockRes.data.unlocked, true);
+    assert.equal(unlockRes.data.commissionBreakdown.platformCommissionCents, 360); // 18% de 2000 = 360
+
+    const newPlanRes = await apiRequest('/api/subscriptions/plans', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        name: 'Ordem VIP Teste',
+        description: 'Benefícios exclusivos',
+        priceCents: 2000,
+      }),
+    });
+    assert.equal(newPlanRes.status, 201);
+
+    const subRes = await apiRequest('/api/subscriptions/subscribe', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ planId: newPlanRes.data.plan.id }),
+    });
+    assert.equal(subRes.status, 201);
+    assert.equal(subRes.data.commissionBreakdown.platformCommissionCents, 300); // 15% de 2000 = 300
+
+    const newServiceRes = await apiRequest('/api/services', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        title: 'Consulta de Tarot Individual',
+        description: 'Sessão de 60 minutos ao vivo',
+        category: 'Leitura de Cartas & Tarot',
+        priceCents: 15000,
+      }),
+    });
+    assert.equal(newServiceRes.status, 201);
+
+    const endLiveRes = await apiRequest(`/api/lives/${liveId}/end`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+    });
+    assert.equal(endLiveRes.status, 200);
+    assert.equal(endLiveRes.data.live.status, 'ENDED');
+    console.log('   ✅ Passou! Perfil Público, Pay-Per-View, Assinaturas, Serviços e Encerrar Live validados.');
+
     console.log('\n====================================================================');
-    console.log('🏆 TODOS OS 13 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
+    console.log('🏆 TODOS OS 14 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
     console.log('====================================================================\n');
   } finally {
     httpServer.close();

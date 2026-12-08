@@ -115,3 +115,10 @@ Na pasta raiz `C:\Users\Moises\Desktop\AxePlay`:
     - Backend com `MediaAsset` no PostgreSQL/SQLite + rotas `/api/media/upload` e `/api/media/:id` (streaming com `HTTP 206 Range` para vídeos).
     - Web com seletor real de vídeo/foto do dispositivo, preview 9:16, arrastar verticalmente (swipe), duplo toque para curtir, botão Seguir (`+`) no avatar, botão som/mudo, compartilhamento nativo e gaveta modal de comentários ao clicar no ícone 💬.
     - App Mobile (`v1.2`) com `FlatList` tela cheia estilo TikTok (`pagingEnabled`), player real `expo-video`, galeria/câmera (`expo-image-picker`), gaveta de comentários e botão seguir.
+- [x] **6.6.** **Atualização v1.3 (Funcionalidades Sociais e Comerciais Completas 100% Reais):**
+  - Feed com aba **Seguindo** funcional (`GET /api/feed?tab=following`), **Perfil Público** clicável no `@username`, botão **Denunciar** real (`POST /api/reports`) e desbloqueio **Pay-Per-View** (`POST /api/posts/:id/unlock`).
+  - **MYSTRA LIVE:** Botão **Iniciar Minha Live** com captura real de câmera/microfone (`getUserMedia`) e botão **Encerrar Live**.
+  - **Marketplace & Oráculos:** Cadastro direto de novos produtos/cursos (`POST /api/marketplace/products`) e consultas (`POST /api/services`), além da aba **Meus Pedidos & Agendamentos** (`GET /api/marketplace/my-orders`).
+  - **Perfil, KYC & Clubes de Assinatura Reais:** Edição de Perfil/CPF/Chave Pix, criação de Clubes de Assinatura (`POST /api/subscriptions/plans`) e assinatura com divisão automática de comissão (`POST /api/subscriptions/subscribe`).
+  - **Moderação Humana no Admin:** Botões de **Aplicar Ação** e **Arquivar** com justificativa humana obrigatória e registro em `AuditLog`.
+  - **Testes Automatizados (`npm test`):** **14/14 grupos aprovados**.
