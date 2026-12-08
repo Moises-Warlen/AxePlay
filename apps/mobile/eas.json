@@ -14,7 +14,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://mystra-api.onrender.com/api"
+        "EXPO_PUBLIC_API_URL": "https://mystra-api.onrender.com/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -22,7 +23,8 @@
         "buildType": "app-bundle"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://mystra-api.onrender.com/api"
+        "EXPO_PUBLIC_API_URL": "https://mystra-api.onrender.com/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com"
       }
     }
   }

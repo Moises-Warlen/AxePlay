@@ -65,7 +65,9 @@ async function safeJson(res: Response): Promise<any> {
 }
 
 const API_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL);
-const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_ID =
+  process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID ||
+  '890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com';
 
 declare global {
   interface Window {

@@ -109,6 +109,6 @@ Na pasta raiz `C:\Users\Moises\Desktop\AxePlay`:
 - [x] **6.5.** **Atualização v1.1 (Design Luxury + Login Google + Segurança Pública):**
   - Fontes oficiais **Cinzel** (display místico) + **Plus Jakarta Sans** na Web, e tipografia serifada mística + **ícones vetoriais minimalistas (`@expo/vector-icons` / `lucide-react`)** na Web e no App Mobile (zero emojis soltos na navegação).
   - Emblema oficial dourado `icon.png` integrado na Web (logo, splash, auth, favicon) e no APK Android (`versionCode: 2`).
-  - **Login com Google OAuth 2.0** implementado no Backend (`POST /api/auth/google`), Web (`Google Identity Services`) e App Mobile (`expo-auth-session`), com guia de 2 minutos em `docs/06_LOGIN_GOOGLE_SETUP.md`.
+  - **Login com Google OAuth 2.0** implementado e **ATIVADO** com Client ID oficial (`890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com`) no Backend (`POST /api/auth/google`), Web (`https://mystra-psi.vercel.app`) e App Mobile (`eas.json` + `App.tsx`).
   - **Segurança para Público Geral:** Removido auto-login de Admin e alternador de contas demo da barra lateral; sessão persistida via `localStorage` e Painel Admin restrito exclusivamente a administradores autenticados.
   - **App Mobile v1.1** expandido com Login/Cadastro + Google, Feed, MYSTRA LIVE, Comunidades, Publicação, Marketplace e Carteira Pix.

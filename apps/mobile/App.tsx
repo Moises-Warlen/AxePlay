@@ -31,7 +31,9 @@ function normalizeApiUrl(raw?: string): string {
   return base.endsWith('/api') ? base : `${base}/api`;
 }
 const API_BASE = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL);
-const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_ID =
+  process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ||
+  '890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com';
 
 const DISPLAY_FONT = Platform.select({
   ios: 'Georgia',
