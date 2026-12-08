@@ -404,8 +404,39 @@ async function runTests() {
     assert.equal(endLiveRes.data.live.status, 'ENDED');
     console.log('   ✅ Passou! Perfil Público, Pay-Per-View, Assinaturas, Serviços e Encerrar Live validados.');
 
+    // 15. Diretório de Usuários, Notificações Lidas e KPIs Reais do Banco (Sem Mocks)
+    console.log('▶ [Teste 15] Validando Diretório de Usuários, Marcar Notificações e KPIs Reais do Banco...');
+    const dirRes = await apiRequest('/api/users/directory', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(dirRes.status, 200);
+    assert.ok(Array.isArray(dirRes.data.users) && dirRes.data.users.length >= 2);
+    assert.ok(
+      dirRes.data.users.every((u: any) => u.username !== 'explorador_test'),
+      'Diretório não deve incluir o próprio usuário autenticado'
+    );
+
+    const readAllRes = await apiRequest('/api/notifications/read-all', {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(readAllRes.status, 200);
+    assert.equal(typeof readAllRes.data.markedCount, 'number');
+
+    const realKpiRes = await apiRequest('/api/admin/dashboard', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(realKpiRes.status, 200);
+    assert.ok(
+      realKpiRes.data.kpis.activeUsersMonthly <= realKpiRes.data.kpis.totalUsers &&
+        realKpiRes.data.kpis.activeUsersMonthly > 0,
+      'activeUsersMonthly deve refletir contagem real de usuários ativos do banco, sem inflar para 24580'
+    );
+    assert.equal(typeof realKpiRes.data.kpis.monthlyGrowthPercent, 'number');
+    console.log('   ✅ Passou! Diretório de usuários, notificações e KPIs reais validados sem mocks.');
+
     console.log('\n====================================================================');
-    console.log('🏆 TODOS OS 14 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
+    console.log('🏆 TODOS OS 15 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
     console.log('====================================================================\n');
   } finally {
     httpServer.close();

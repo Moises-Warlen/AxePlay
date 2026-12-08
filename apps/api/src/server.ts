@@ -467,6 +467,43 @@ app.get('/api/users/:username/profile', async (req: Request, res: Response) => {
   }
 });
 
+// Diretório autenticado de usuários para seleção real em Mensagens Diretas (excluindo bloqueios ativos)
+app.get('/api/users/directory', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const userId = req.user!.userId;
+    const blocks = await prisma.userBlock.findMany({
+      where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+      select: { blockerId: true, blockedId: true },
+    });
+    const excludedIds = new Set<string>([userId]);
+    for (const b of blocks) {
+      excludedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+    }
+
+    const users = await prisma.user.findMany({
+      where: {
+        id: { notIn: Array.from(excludedIds) },
+        status: 'ACTIVE',
+      },
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        avatarUrl: true,
+        tradition: true,
+        isCreator: true,
+        isVerified: true,
+      },
+      orderBy: [{ isVerified: 'desc' }, { isCreator: 'desc' }, { displayName: 'asc' }],
+      take: 100,
+    });
+
+    res.json({ users });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // ============================================================================
 // 1.5. UPLOAD & STREAMING REAL DE FOTOS E VÍDEOS (COM SUPORTE HTTP RANGE 206)
 // ============================================================================
@@ -2026,6 +2063,14 @@ app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res
   res.json({ notifications });
 });
 
+app.patch('/api/notifications/read-all', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const result = await prisma.notification.updateMany({
+    where: { userId: req.user!.userId, isRead: false },
+    data: { isRead: true },
+  });
+  res.json({ markedCount: result.count });
+});
+
 app.post('/api/reports', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { targetType, targetId, reportedUserId, reasonCategory, description } = req.body;
@@ -2060,8 +2105,13 @@ app.get(
   requireRoles(['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR']),
   async (_req: AuthenticatedRequest, res: Response) => {
     try {
+      const now = Date.now();
+      const thirtyDaysAgo = new Date(now - 30 * 24 * 60 * 60 * 1000);
+      const sixtyDaysAgo = new Date(now - 60 * 24 * 60 * 60 * 1000);
+
       const [
         totalUsers,
+        activeUsersMonthly,
         totalCreators,
         totalPosts,
         activeLives,
@@ -2069,6 +2119,8 @@ app.get(
         openReports,
         commissionRules,
         transactions,
+        recentRevAgg,
+        previousRevAgg,
         payouts,
         wallets,
         auditLogs,
@@ -2076,6 +2128,7 @@ app.get(
         usersList,
       ] = await Promise.all([
         prisma.user.count(),
+        prisma.user.count({ where: { status: 'ACTIVE' } }),
         prisma.user.count({ where: { isCreator: true } }),
         prisma.post.count(),
         prisma.liveStream.findMany({ where: { status: 'LIVE' } }),
@@ -2086,6 +2139,17 @@ app.get(
         }),
         prisma.commissionRule.findMany({ orderBy: { modality: 'asc' } }),
         prisma.financialTransaction.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
+        prisma.financialTransaction.aggregate({
+          where: { createdAt: { gte: thirtyDaysAgo }, status: { notIn: ['REFUNDED', 'FAILED'] } },
+          _sum: { platformCommissionCents: true },
+        }),
+        prisma.financialTransaction.aggregate({
+          where: {
+            createdAt: { gte: sixtyDaysAgo, lt: thirtyDaysAgo },
+            status: { notIn: ['REFUNDED', 'FAILED'] },
+          },
+          _sum: { platformCommissionCents: true },
+        }),
         prisma.payoutRequest.findMany({ orderBy: { requestedAt: 'desc' } }),
         prisma.wallet.findMany(),
         prisma.auditLog.findMany({
@@ -2153,11 +2217,20 @@ app.get(
         .filter((p) => p.status === 'REQUESTED' || p.status === 'UNDER_REVIEW')
         .reduce((acc, p) => acc + p.amountCents, 0);
 
+      const recentNetCents = recentRevAgg._sum.platformCommissionCents || 0;
+      const previousNetCents = previousRevAgg._sum.platformCommissionCents || 0;
+      const monthlyGrowthPercent =
+        previousNetCents > 0
+          ? Number((((recentNetCents - previousNetCents) / previousNetCents) * 100).toFixed(1))
+          : recentNetCents > 0
+            ? 100
+            : 0;
+
       res.json({
         kpis: {
           totalUsers,
           totalCreators,
-          activeUsersMonthly: Math.max(totalUsers, 24580), // Inclui base + métricas
+          activeUsersMonthly,
           totalPosts,
           totalViews,
           activeLivesCount: activeLives.length,
@@ -2170,7 +2243,7 @@ app.get(
           totalCreatorPendingCents,
           totalCreatorAvailableCents,
           pendingPayoutsCents,
-          monthlyGrowthPercent: 22.4,
+          monthlyGrowthPercent,
         },
         commissionRules,
         recentTransactions: transactions,

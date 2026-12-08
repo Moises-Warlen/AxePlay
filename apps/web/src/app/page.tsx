@@ -256,6 +256,8 @@ export default function MystraPlatformPage() {
   const [payoutPixKey, setPayoutPixKey] = useState<string>('');
 
   const [messages, setMessages] = useState<any[]>([]);
+  const [directoryUsers, setDirectoryUsers] = useState<any[]>([]);
+  const [selectedMessageUserId, setSelectedMessageUserId] = useState<string>('');
   const [newMessageText, setNewMessageText] = useState<string>('');
   const [notifications, setNotifications] = useState<any[]>([]);
   const [commentInput, setCommentInput] = useState<string>('');
@@ -390,10 +392,11 @@ export default function MystraPlatformPage() {
 
     try {
       const headers = { Authorization: `Bearer ${activeToken}` };
-      const [meR, walletR, msgR, notifR, ordersR] = await Promise.all([
+      const [meR, walletR, msgR, dirR, notifR, ordersR] = await Promise.all([
         fetch(`${API_URL}/auth/me`, { headers }).then(safeJson),
         fetch(`${API_URL}/wallet/me`, { headers }).then(safeJson),
         fetch(`${API_URL}/messages`, { headers }).then(safeJson),
+        fetch(`${API_URL}/users/directory`, { headers }).then(safeJson),
         fetch(`${API_URL}/notifications`, { headers }).then(safeJson),
         fetch(`${API_URL}/marketplace/my-orders`, { headers }).then(safeJson),
       ]);
@@ -410,6 +413,11 @@ export default function MystraPlatformPage() {
         setWalletTransactions(walletR.transactions || []);
       }
       setMessages(msgR.messages || []);
+      const dirList = dirR.users || [];
+      setDirectoryUsers(dirList);
+      setSelectedMessageUserId((prev) =>
+        prev && dirList.some((u: any) => u.id === prev) ? prev : dirList[0]?.id || ''
+      );
       setNotifications(notifR.notifications || []);
       setMyOrders(ordersR.orders || []);
       setMyBookings(ordersR.bookings || []);
@@ -444,6 +452,8 @@ export default function MystraPlatformPage() {
     setWalletTransactions([]);
     setAdminData(null);
     setMessages([]);
+    setDirectoryUsers([]);
+    setSelectedMessageUserId('');
     setNotifications([]);
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem('mystra_token');
@@ -3063,35 +3073,73 @@ export default function MystraPlatformPage() {
         {section === 'messages' && (
           <div className="p-6 max-w-4xl mx-auto">
             <div className="bg-[#110D1A] border border-[#D4AF37]/35 rounded-3xl p-6">
-              <h2 className="text-xl font-black text-[#F5D061] mb-4">Mensagens Privadas</h2>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+                <div>
+                  <h2 className="text-xl font-black text-[#F5D061]">Mensagens Privadas</h2>
+                  <p className="text-xs text-[#A79EB8]">
+                    Escolha um membro ou criador da comunidade para conversar em tempo real.
+                  </p>
+                </div>
+                <select
+                  value={selectedMessageUserId}
+                  onChange={(e) => setSelectedMessageUserId(e.target.value)}
+                  className="bg-[#1C142B] border border-[#D4AF37]/40 rounded-xl px-3.5 py-2.5 text-xs text-white max-w-xs"
+                >
+                  {directoryUsers.length === 0 && <option value="">Nenhum contato disponível</option>}
+                  {directoryUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.displayName} (@{u.username}) • {u.tradition || 'Universal'}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
               <div className="space-y-3 mb-5 max-h-96 overflow-y-auto">
-                {messages.map((m) => (
-                  <div key={m.id} className="bg-[#1C142B] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
-                    <img
-                      src={
-                        m.sender?.avatarUrl ||
-                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'
-                      }
-                      alt={m.sender?.displayName}
-                      className="w-10 h-10 rounded-full object-cover border border-[#D4AF37]"
-                    />
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-[#F5D061]">
-                          {m.sender?.displayName} (@{m.sender?.username})
-                        </span>
-                        <span className="text-[10px] text-[#A79EB8]">Mensagem Direta</span>
+                {messages.length === 0 ? (
+                  <p className="text-xs text-[#A79EB8] py-8 text-center">
+                    Nenhuma mensagem ainda. Selecione um contato acima e envie a primeira mensagem!
+                  </p>
+                ) : (
+                  messages.map((m) => {
+                    const isMine = m.senderId === currentUser?.id || m.sender?.id === currentUser?.id;
+                    return (
+                      <div key={m.id} className="bg-[#1C142B] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
+                        <img
+                          src={
+                            m.sender?.avatarUrl ||
+                            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'
+                          }
+                          alt={m.sender?.displayName}
+                          className="w-10 h-10 rounded-full object-cover border border-[#D4AF37]"
+                        />
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#F5D061]">
+                              {isMine ? 'Você' : `${m.sender?.displayName} (@${m.sender?.username})`} →{' '}
+                              {m.receiver?.displayName || 'Contato'}
+                            </span>
+                            <span className="text-[10px] text-[#A79EB8]">Mensagem Direta</span>
+                          </div>
+                          <p className="text-sm text-white mt-1">{m.content}</p>
+                        </div>
                       </div>
-                      <p className="text-sm text-white mt-1">{m.content}</p>
-                    </div>
-                  </div>
-                ))}
+                    );
+                  })
+                )}
               </div>
 
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
-                  if (!token || !newMessageText.trim() || !posts[0]) return;
+                  if (!token) {
+                    setSection('auth');
+                    return;
+                  }
+                  if (!selectedMessageUserId) {
+                    notify('Escolha um destinatário', 'Selecione um contato na lista acima.', 'error');
+                    return;
+                  }
+                  if (!newMessageText.trim()) return;
                   const res = await fetch(`${API_URL}/messages`, {
                     method: 'POST',
                     headers: {
@@ -3099,14 +3147,17 @@ export default function MystraPlatformPage() {
                       Authorization: `Bearer ${token}`,
                     },
                     body: JSON.stringify({
-                      receiverId: posts[0].author.id,
+                      receiverId: selectedMessageUserId,
                       content: newMessageText,
                     }),
                   });
+                  const data = await safeJson(res);
                   if (res.ok) {
                     setNewMessageText('');
                     notify('Mensagem privada enviada!');
                     refreshAllData();
+                  } else {
+                    notify('Não foi possível enviar', data.error || 'Erro ao enviar mensagem.', 'error');
                   }
                 }}
                 className="flex gap-2"
@@ -3132,22 +3183,50 @@ export default function MystraPlatformPage() {
         {section === 'notifications' && (
           <div className="p-6 max-w-4xl mx-auto">
             <div className="bg-[#110D1A] border border-[#D4AF37]/35 rounded-3xl p-6">
-              <h2 className="text-xl font-black text-[#F5D061] mb-4">Central de Notificações</h2>
-              <div className="space-y-3">
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className="bg-[#1C142B] border border-[#D4AF37]/25 rounded-2xl p-4 flex items-center justify-between"
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <h2 className="text-xl font-black text-[#F5D061]">Central de Notificações</h2>
+                {notifications.some((n) => !n.isRead) && (
+                  <button
+                    onClick={async () => {
+                      if (!token) return;
+                      const res = await fetch(`${API_URL}/notifications/read-all`, {
+                        method: 'PATCH',
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      if (res.ok) {
+                        notify('Notificações marcadas como lidas');
+                        refreshAllData();
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-[#2E1065] border border-[#D4AF37]/40 text-[#F5D061] text-xs font-bold"
                   >
-                    <div>
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061]">
-                        {n.type}
-                      </span>
-                      <h4 className="text-sm font-bold text-white mt-1">{n.title}</h4>
-                      <p className="text-xs text-[#D1C7E0]">{n.body}</p>
+                    Marcar todas como lidas
+                  </button>
+                )}
+              </div>
+              <div className="space-y-3">
+                {notifications.length === 0 ? (
+                  <p className="text-xs text-[#A79EB8] py-8 text-center">
+                    Nenhuma notificação registrada no momento.
+                  </p>
+                ) : (
+                  notifications.map((n) => (
+                    <div
+                      key={n.id}
+                      className={`bg-[#1C142B] border rounded-2xl p-4 flex items-center justify-between ${
+                        n.isRead ? 'border-white/10 opacity-75' : 'border-[#D4AF37]/45'
+                      }`}
+                    >
+                      <div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061]">
+                          {n.type} {!n.isRead && '• Nova'}
+                        </span>
+                        <h4 className="text-sm font-bold text-white mt-1">{n.title}</h4>
+                        <p className="text-xs text-[#D1C7E0]">{n.body}</p>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -3413,8 +3492,9 @@ export default function MystraPlatformPage() {
                         <p className="text-2xl font-black text-white mt-1">
                           R$ {(adminData.kpis.mystraNetRevenueCents / 100).toFixed(2)}
                         </p>
-                        <p className="text-[11px] text-emerald-400 mt-1">
-                          ↑ +{adminData.kpis.monthlyGrowthPercent}% este mês (Comissões + Ads)
+                        <p className={`text-[11px] mt-1 ${adminData.kpis.monthlyGrowthPercent >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          {adminData.kpis.monthlyGrowthPercent >= 0 ? '↑ +' : '↓ '}
+                          {adminData.kpis.monthlyGrowthPercent}% nos últimos 30 dias ({adminData.kpis.activeUsersMonthly} contas ativas)
                         </p>
                       </div>
 
@@ -4194,7 +4274,7 @@ export default function MystraPlatformPage() {
               <p className="text-xs text-[#D1C7E0] mt-3 leading-relaxed">{publicProfile.bio}</p>
             )}
 
-            <div className="flex gap-2 mt-4">
+            <div className="flex flex-wrap gap-2 mt-4">
               <button
                 onClick={() => handleFollowAuthor(publicProfile.id, publicProfile.displayName)}
                 className="px-4 py-2 rounded-xl mystra-gold-gradient text-black font-bold text-xs"
@@ -4213,6 +4293,23 @@ export default function MystraPlatformPage() {
               >
                 Enviar Presente
               </button>
+              {currentUser?.id !== publicProfile.id && (
+                <button
+                  onClick={() => {
+                    if (!token) {
+                      setPublicProfile(null);
+                      setSection('auth');
+                      return;
+                    }
+                    setSelectedMessageUserId(publicProfile.id);
+                    setPublicProfile(null);
+                    setSection('messages');
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#1C142B] border border-[#D4AF37]/40 text-white font-bold text-xs"
+                >
+                  Enviar Mensagem
+                </button>
+              )}
             </div>
 
             {publicProfile.posts?.length > 0 && (
