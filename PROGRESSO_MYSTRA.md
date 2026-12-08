@@ -9,7 +9,7 @@
 - **URLs de Produção Ativas:**
   - **Repositório GitHub:** `https://github.com/Moises-Warlen/AxePlay`
   - **Backend API + WebSockets (Render):** `https://mystra-api.onrender.com` (Banco PostgreSQL Neon conectado e 14 presentes ativos)
-  - **Web App + Painel Admin (Vercel):** `https://mystra-6zgqqrhdx-dk-28.vercel.app/` (Admin direto: `https://mystra-6zgqqrhdx-dk-28.vercel.app/?section=admin`)
+  - **Web App + Painel Admin (Vercel — Link Público Fixo):** `https://mystra-psi.vercel.app` (Admin direto: `https://mystra-psi.vercel.app/?section=admin`)
   - **APK Android Oficial (Expo EAS Build #1):** `https://expo.dev/accounts/axeplay/projects/mystra-social/builds/b2dda2c4-6cab-4407-8d47-ed2a73533bcf`
 - **Status dos Builds:**
   - `@mystra/database` (Prisma ORM + Banco de Dados Unificado + Seed): ✅ `OK`

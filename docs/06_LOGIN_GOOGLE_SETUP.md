@@ -14,7 +14,7 @@ Para ativar o botão **"Continuar com Google"** para os seus usuários, basta pe
 4. Em **Tipo de aplicativo**, escolha **Aplicativo da Web**.
 5. Em **Origens JavaScript autorizadas**, adicione:
    - `http://localhost:3000`
-   - A URL pública da sua Web na Vercel (ex.: `https://mystra-6zgqqrhdx-dk-28.vercel.app` e seu domínio fixo `https://mystra-dk-28.vercel.app`).
+   - `https://mystra-psi.vercel.app`
 6. Em **URIs de redirecionamento autorizados**, adicione:
    - `https://auth.expo.io/@axeplay/mystra-social`
 7. Clique em **Criar** e **copie o ID do cliente** (termina com `.apps.googleusercontent.com`).
