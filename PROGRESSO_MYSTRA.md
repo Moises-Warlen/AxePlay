@@ -10,6 +10,7 @@
   - **Repositório GitHub:** `https://github.com/Moises-Warlen/AxePlay`
   - **Backend API + WebSockets (Render):** `https://mystra-api.onrender.com` (Banco PostgreSQL Neon conectado e 14 presentes ativos)
   - **Web App + Painel Admin (Vercel):** Projeto `mystra` (Team `dk-28`)
+  - **APK Android Oficial (Expo EAS Build #1):** `https://expo.dev/accounts/axeplay/projects/mystra-social/builds/b2dda2c4-6cab-4407-8d47-ed2a73533bcf`
 - **Status dos Builds:**
   - `@mystra/database` (Prisma ORM + Banco de Dados Unificado + Seed): ✅ `OK`
   - `@mystra/api` (Backend Unificado REST + WebSockets + Motor Financeiro Dinâmico): ✅ `tsc --noEmit` (0 erros)

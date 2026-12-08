@@ -23,6 +23,11 @@
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#07050A"
       }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "9058c608-f323-4699-bc64-9ecc2cc55a31"
+      }
     }
   }
 }
