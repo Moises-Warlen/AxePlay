@@ -192,6 +192,133 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 });
 
+app.post('/api/auth/google', async (req: Request, res: Response) => {
+  try {
+    const { idToken, accessToken } = req.body;
+    if (!idToken && !accessToken) {
+      res.status(400).json({ error: 'Token do Google ausente (idToken ou accessToken obrigatório).' });
+      return;
+    }
+
+    let googleProfile: { email?: string; name?: string; picture?: string; email_verified?: boolean | string; aud?: string } = {};
+
+    if (idToken) {
+      const verifyRes = await fetch(
+        `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(String(idToken))}`
+      );
+      if (!verifyRes.ok) {
+        res.status(401).json({ error: 'Token de identidade do Google inválido ou expirado.' });
+        return;
+      }
+      googleProfile = (await verifyRes.json()) as any;
+      const expectedClientIds = (process.env.GOOGLE_CLIENT_ID || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (expectedClientIds.length > 0 && googleProfile.aud && !expectedClientIds.includes(googleProfile.aud)) {
+        res.status(401).json({ error: 'Token do Google não pertence a este aplicativo MYSTRA.' });
+        return;
+      }
+    } else if (accessToken) {
+      const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+        headers: { Authorization: `Bearer ${String(accessToken)}` },
+      });
+      if (!userInfoRes.ok) {
+        res.status(401).json({ error: 'Access token do Google inválido ou expirado.' });
+        return;
+      }
+      googleProfile = (await userInfoRes.json()) as any;
+    }
+
+    if (!googleProfile.email) {
+      res.status(400).json({ error: 'A conta Google não forneceu um endereço de e-mail válido.' });
+      return;
+    }
+
+    const cleanEmail = googleProfile.email.trim().toLowerCase();
+    let user = await prisma.user.findUnique({
+      where: { email: cleanEmail },
+      include: { wallet: true },
+    });
+
+    let isNewUser = false;
+
+    if (!user) {
+      isNewUser = true;
+      const baseUsername = cleanEmail
+        .split('@')[0]
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '')
+        .slice(0, 18) || 'mystra_user';
+
+      let uniqueUsername = baseUsername;
+      const existsUsername = await prisma.user.findUnique({ where: { username: uniqueUsername } });
+      if (existsUsername) {
+        uniqueUsername = `${baseUsername}_${crypto.randomBytes(2).toString('hex')}`;
+      }
+
+      user = await prisma.user.create({
+        data: {
+          email: cleanEmail,
+          username: uniqueUsername,
+          passwordHash: hashPassword(crypto.randomBytes(24).toString('hex')),
+          displayName: googleProfile.name || uniqueUsername,
+          avatarUrl: googleProfile.picture || null,
+          tradition: 'Universalista / Buscador',
+          role: 'USER',
+          isCreator: false,
+          termsAcceptedAt: new Date(),
+          wallet: {
+            create: {
+              coinBalance: 100,
+              pendingBalanceCents: 0,
+              availableBalanceCents: 0,
+            },
+          },
+        },
+        include: { wallet: true },
+      });
+    } else {
+      if (user.status === 'SUSPENDED' || user.status === 'BANNED') {
+        res.status(403).json({ error: 'Esta conta encontra-se suspensa pela moderação da MYSTRA.' });
+        return;
+      }
+      if (!user.avatarUrl && googleProfile.picture) {
+        user = await prisma.user.update({
+          where: { id: user.id },
+          data: { avatarUrl: googleProfile.picture },
+          include: { wallet: true },
+        });
+      }
+    }
+
+    const token = signToken({ userId: user.id, username: user.username, role: user.role });
+    res.json({
+      token,
+      isNewUser,
+      user: {
+        id: user.id,
+        email: user.email,
+        username: user.username,
+        displayName: user.displayName,
+        bio: user.bio,
+        avatarUrl: user.avatarUrl,
+        tradition: user.tradition,
+        city: user.city,
+        state: user.state,
+        role: user.role,
+        isCreator: user.isCreator,
+        isVerified: user.isVerified,
+        kycStatus: user.kycStatus,
+        pixKey: user.pixKey,
+        wallet: user.wallet,
+      },
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Erro ao autenticar com o Google.' });
+  }
+});
+
 app.post('/api/auth/recover-password', async (req: Request, res: Response) => {
   try {
     const { email, newPassword } = req.body;

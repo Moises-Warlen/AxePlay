@@ -18,3 +18,5 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false # Cole aqui a Connection String gratuita do Neon (neon.tech) ou Supabase
+      - key: GOOGLE_CLIENT_ID
+        sync: false # Opcional: Client ID OAuth 2.0 do Google Cloud Console para validar Login com Google

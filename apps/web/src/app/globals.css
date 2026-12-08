@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --mystra-bg-abyss: #07050A;
-  --mystra-bg-obsidian: #110D1A;
-  --mystra-bg-nebula: #1C142B;
+  --mystra-bg-abyss: #06040A;
+  --mystra-bg-obsidian: #100B18;
+  --mystra-bg-nebula: #1A1228;
   --mystra-purple-deep: #2E1065;
   --mystra-purple-glow: #7E22CE;
   --mystra-gold: #D4AF37;
@@ -13,10 +13,30 @@
 }
 
 body {
-  background-color: #07050A;
-  color: #F8F5FF;
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background-color: #06040A;
+  background-image:
+    radial-gradient(circle at 18% 0%, rgba(88, 28, 135, 0.22), transparent 42%),
+    radial-gradient(circle at 88% 12%, rgba(212, 175, 55, 0.08), transparent 36%);
+  background-attachment: fixed;
+  color: #F6F1FF;
   overflow-x: hidden;
+}
+
+.mystra-card {
+  background: linear-gradient(160deg, rgba(20, 14, 32, 0.92), rgba(11, 7, 18, 0.96));
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.mystra-gold-gradient {
+  background: linear-gradient(135deg, #C99E2C 0%, #F5D576 50%, #D4AF37 100%);
+}
+
+.mystra-gold-text {
+  background: linear-gradient(135deg, #FCE39A 0%, #D4AF37 55%, #B88A1E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* Custom Scrollbar Mística */
@@ -26,11 +46,11 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: #07050A;
+  background: #06040A;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #2E1065;
+  background: rgba(126, 34, 206, 0.45);
   border-radius: 9999px;
 }
 
@@ -41,22 +61,22 @@ body {
 @keyframes floatUp {
   0% {
     opacity: 0;
-    transform: translateY(40px) scale(0.8);
+    transform: translateY(40px) scale(0.82);
   }
-  20% {
+  18% {
     opacity: 1;
-    transform: translateY(0px) scale(1.1);
+    transform: translateY(0px) scale(1.08);
   }
-  80% {
+  82% {
     opacity: 1;
-    transform: translateY(-30px) scale(1);
+    transform: translateY(-28px) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translateY(-80px) scale(0.9);
+    transform: translateY(-80px) scale(0.92);
   }
 }
 
 .animate-gift-burst {
-  animation: floatUp 3.2s ease-out forwards;
+  animation: floatUp 3.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

@@ -35,9 +35,48 @@ import {
   RefreshCw,
   Award,
   Smartphone,
+  Coins,
+  ChevronUp,
+  ChevronDown,
+  Landmark,
+  BarChart3,
+  ShieldAlert,
+  CreditCard,
+  Compass,
+  Moon,
 } from 'lucide-react';
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
+
+declare global {
+  interface Window {
+    google?: any;
+  }
+}
+
+function GoogleLogoSvg({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+      />
+    </svg>
+  );
+}
 
 type MainSection =
   | 'splash'
@@ -106,12 +145,13 @@ export default function MystraPlatformPage() {
 
   // Formulário de Auth
   const [authMode, setAuthMode] = useState<'login' | 'register' | 'recover'>('login');
-  const [authIdentifier, setAuthIdentifier] = useState<string>('admin@mystra.app');
-  const [authPassword, setAuthPassword] = useState<string>('Mystra@2026');
+  const [authIdentifier, setAuthIdentifier] = useState<string>('');
+  const [authPassword, setAuthPassword] = useState<string>('');
   const [authUsername, setAuthUsername] = useState<string>('');
   const [authDisplayName, setAuthDisplayName] = useState<string>('');
   const [authTradition, setAuthTradition] = useState<string>('Universalista & Ocultismo');
   const [authIsCreator, setAuthIsCreator] = useState<boolean>(true);
+  const [googleLoading, setGoogleLoading] = useState<boolean>(false);
 
   // Painel Administrativo Master
   const [adminData, setAdminData] = useState<any>(null);
@@ -148,23 +188,16 @@ export default function MystraPlatformPage() {
 
   async function bootstrapSessionAndData() {
     try {
-      // Faz login inicial automático na conta Proprietário/Demo para experiência imediata
-      const loginRes = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: 'admin@mystra.app', password: 'Mystra@2026' }),
-      });
-      if (loginRes.ok) {
-        const loginData = await loginRes.json();
-        setToken(loginData.token);
-        setCurrentUser(loginData.user);
-        setPayoutPixKey(loginData.user.pixKey || 'financeiro@mystra.app');
-        await refreshAllData(loginData.token);
+      const savedToken = typeof window !== 'undefined' ? window.localStorage.getItem('mystra_token') : null;
+      if (savedToken) {
+        setToken(savedToken);
+        await refreshAllData(savedToken);
       } else {
         await refreshPublicData();
       }
     } catch (e) {
       console.error('Erro ao conectar na API:', e);
+      await refreshPublicData();
     }
   }
 
@@ -242,24 +275,91 @@ export default function MystraPlatformPage() {
     }
   }
 
-  // Troca rápida de conta de demonstração (Proprietário, Criadores de diferentes tradições ou Usuário Comum)
-  async function handleQuickSwitchAccount(email: string) {
+  function persistSession(newToken: string, userObj: any) {
+    setToken(newToken);
+    setCurrentUser(userObj);
+    if (userObj?.pixKey) setPayoutPixKey(userObj.pixKey);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem('mystra_token', newToken);
+    }
+  }
+
+  function handleLogout() {
+    setToken(null);
+    setCurrentUser(null);
+    setWalletData(null);
+    setWalletTransactions([]);
+    setAdminData(null);
+    setMessages([]);
+    setNotifications([]);
+    if (typeof window !== 'undefined') {
+      window.localStorage.removeItem('mystra_token');
+    }
+    setSection('feed');
+    notify('Sessão encerrada', 'Você saiu da sua conta MYSTRA com segurança.');
+  }
+
+  function handleGoogleLogin() {
+    if (!GOOGLE_CLIENT_ID) {
+      notify(
+        'Login com Google quase pronto!',
+        'Configure a variável NEXT_PUBLIC_GOOGLE_CLIENT_ID na Vercel com o seu Client ID gratuito do Google Cloud Console.',
+        'error'
+      );
+      return;
+    }
+    if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
+      notify('Carregando serviço do Google...', 'Aguarde 2 segundos e clique novamente.', 'error');
+      return;
+    }
+
+    setGoogleLoading(true);
     try {
-      const res = await fetch(`${API_URL}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: email, password: 'Mystra@2026' }),
+      const client = window.google.accounts.oauth2.initTokenClient({
+        client_id: GOOGLE_CLIENT_ID,
+        scope: 'openid email profile',
+        callback: async (tokenResponse: any) => {
+          try {
+            if (!tokenResponse?.access_token) {
+              setGoogleLoading(false);
+              return;
+            }
+            const res = await fetch(`${API_URL}/auth/google`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ accessToken: tokenResponse.access_token }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              notify('Erro ao entrar com Google', data.error, 'error');
+              setGoogleLoading(false);
+              return;
+            }
+            persistSession(data.token, data.user);
+            await refreshAllData(data.token);
+            setSection('feed');
+            notify(
+              data.isNewUser
+                ? `Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`
+                : `Bem-vindo(a) de volta, ${data.user.displayName}!`,
+              data.isNewUser
+                ? 'Conta criada com Google + 100 Mystra Coins de boas-vindas.'
+                : 'Sessão Google autenticada com sucesso.'
+            );
+          } catch (err: any) {
+            notify('Erro na autenticação Google', err.message, 'error');
+          } finally {
+            setGoogleLoading(false);
+          }
+        },
+        error_callback: () => {
+          setGoogleLoading(false);
+        },
       });
-      const data = await res.json();
-      if (res.ok) {
-        setToken(data.token);
-        setCurrentUser(data.user);
-        setPayoutPixKey(data.user.pixKey || '');
-        await refreshAllData(data.token);
-        notify(`Sessão alterada para ${data.user.displayName}`, `Perfil: ${data.user.role} • Tradição: ${data.user.tradition}`);
-      }
-    } catch (err) {
-      notify('Erro ao alternar conta', String(err), 'error');
+      client.requestAccessToken();
+    } catch (err: any) {
+      setGoogleLoading(false);
+      notify('Erro ao abrir login Google', err.message, 'error');
     }
   }
 
@@ -277,8 +377,7 @@ export default function MystraPlatformPage() {
           notify('Falha na autenticação', data.error, 'error');
           return;
         }
-        setToken(data.token);
-        setCurrentUser(data.user);
+        persistSession(data.token, data.user);
         await refreshAllData(data.token);
         setSection('feed');
         notify(`Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`, 'Conexão espiritual e financeira ativa.');
@@ -300,8 +399,7 @@ export default function MystraPlatformPage() {
           notify('Erro no cadastro', data.error, 'error');
           return;
         }
-        setToken(data.token);
-        setCurrentUser(data.user);
+        persistSession(data.token, data.user);
         await refreshAllData(data.token);
         setSection('feed');
         notify('Conta criada com sucesso!', 'Você ganhou +100 Mystra Coins de boas-vindas!');
@@ -628,28 +726,28 @@ export default function MystraPlatformPage() {
         </div>
       )}
 
-      {/* SIDEBAR ESQUERDA (DESKTOP/TABLET) — BASEADA NO MENU LATERAL E NAVEGAÇÃO DA REFERÊNCIA */}
-      <aside className="w-full md:w-72 bg-[#110D1A] border-b md:border-b-0 md:border-r border-[#D4AF37]/20 flex flex-col justify-between shrink-0">
+      {/* SIDEBAR ESQUERDA (DESKTOP/TABLET) — DESIGN MÍSTICO LUXURY MYSTRA */}
+      <aside className="w-full md:w-72 bg-[#0C0814]/95 backdrop-blur-xl border-b md:border-b-0 md:border-r border-[#D4AF37]/20 flex flex-col justify-between shrink-0">
         <div>
-          {/* Logotipo Oficial MYSTRA */}
+          {/* Logotipo Oficial MYSTRA com Emblema Dourado */}
           <div className="p-5 border-b border-[#D4AF37]/20 flex items-center justify-between">
-            <button onClick={() => setSection('splash')} className="flex items-center gap-3 text-left group">
-              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2E1065] via-[#1C142B] to-[#D4AF37]/40 border border-[#D4AF37] flex items-center justify-center shadow-[0_0_20px_rgba(212,175,55,0.25)]">
-                <Sparkles className="w-6 h-6 text-[#D4AF37]" />
+            <button onClick={() => setSection('splash')} className="flex items-center gap-3.5 text-left group">
+              <div className="w-11 h-11 rounded-2xl overflow-hidden border border-[#D4AF37]/80 shadow-[0_0_24px_rgba(212,175,55,0.28)] group-hover:scale-105 transition">
+                <img src="/icon.png" alt="MYSTRA" className="w-full h-full object-cover" />
               </div>
               <div>
-                <h1 className="text-xl font-black tracking-[0.22em] text-transparent bg-clip-text bg-gradient-to-r from-[#F5D061] via-[#D4AF37] to-[#F8F5FF]">
+                <h1 className="font-display text-2xl font-bold tracking-[0.22em] mystra-gold-text leading-none">
                   MYSTRA
                 </h1>
-                <p className="text-[10px] uppercase tracking-widest text-[#A79EB8]">
-                  Rede Social Mística & Oculta
+                <p className="text-[10px] uppercase tracking-[0.2em] text-[#9E92B5] mt-1">
+                  Santuário Social
                 </p>
               </div>
             </button>
           </div>
 
-          {/* Card do Usuário Logado + Seletor Rápido de Contas Demo */}
-          <div className="p-4 border-b border-[#2E1065]/60 bg-[#07050A]/50">
+          {/* Card do Usuário Logado ou Botão Entrar / Google */}
+          <div className="p-4 border-b border-[#2E1065]/50 bg-[#06040A]/60">
             {currentUser ? (
               <div>
                 <div className="flex items-center gap-3">
@@ -659,127 +757,91 @@ export default function MystraPlatformPage() {
                       'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'
                     }
                     alt={currentUser.displayName}
-                    className="w-11 h-11 rounded-full object-cover border-2 border-[#D4AF37]"
+                    className="w-11 h-11 rounded-full object-cover border border-[#D4AF37]"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1">
-                      <p className="font-bold text-sm truncate">{currentUser.displayName}</p>
-                      {currentUser.isVerified && <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />}
+                      <p className="font-semibold text-sm truncate text-[#F6F1FF]">{currentUser.displayName}</p>
+                      {currentUser.isVerified && <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />}
                     </div>
-                    <p className="text-xs text-[#A79EB8] truncate">
-                      @{currentUser.username} • <span className="text-[#F5D061]">{currentUser.role}</span>
+                    <p className="text-xs text-[#9E92B5] truncate">
+                      @{currentUser.username}
                     </p>
                   </div>
+                  <button
+                    onClick={handleLogout}
+                    title="Sair da conta"
+                    className="p-2 rounded-xl bg-white/5 hover:bg-rose-950/60 border border-white/10 hover:border-rose-500/40 text-[#9E92B5] hover:text-rose-300 transition"
+                  >
+                    <LogOut className="w-4 h-4" strokeWidth={1.6} />
+                  </button>
                 </div>
 
                 {/* Saldo Rápido de Moedas e Carteira */}
                 <div className="grid grid-cols-2 gap-2 mt-3">
                   <button
                     onClick={() => setSection('wallet')}
-                    className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/30 rounded-xl p-2 text-left transition"
+                    className="bg-[#160F24] hover:bg-[#23143B] border border-[#D4AF37]/25 rounded-xl p-2.5 text-left transition"
                   >
-                    <p className="text-[10px] text-[#A79EB8] uppercase">Mystra Coins</p>
-                    <p className="text-sm font-bold text-[#F5D061]">
-                      🪙 {walletData?.coinBalance ?? currentUser.wallet?.coinBalance ?? 0}
+                    <p className="text-[10px] text-[#9E92B5] uppercase tracking-wider flex items-center gap-1">
+                      <Coins className="w-3 h-3 text-[#D4AF37]" strokeWidth={1.6} /> Moedas
+                    </p>
+                    <p className="text-sm font-bold text-[#F5D061] mt-0.5">
+                      {walletData?.coinBalance ?? currentUser.wallet?.coinBalance ?? 0}
                     </p>
                   </button>
                   <button
                     onClick={() => setSection('wallet')}
-                    className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/30 rounded-xl p-2 text-left transition"
+                    className="bg-[#160F24] hover:bg-[#23143B] border border-[#D4AF37]/25 rounded-xl p-2.5 text-left transition"
                   >
-                    <p className="text-[10px] text-[#A79EB8] uppercase">Saldo Pix</p>
-                    <p className="text-sm font-bold text-emerald-400">
+                    <p className="text-[10px] text-[#9E92B5] uppercase tracking-wider flex items-center gap-1">
+                      <Wallet className="w-3 h-3 text-emerald-400" strokeWidth={1.6} /> Saldo Pix
+                    </p>
+                    <p className="text-sm font-bold text-emerald-400 mt-0.5">
                       R$ {((walletData?.availableBalanceCents || 0) / 100).toFixed(2)}
                     </p>
                   </button>
                 </div>
-
-                {/* Alternador Rápido de Perfis para Testar Todos os Fluxos */}
-                <div className="mt-3 pt-2 border-t border-white/10">
-                  <p className="text-[10px] uppercase tracking-wider text-[#A79EB8] mb-1.5">
-                    Alternar Perfil de Teste [DEMO]:
-                  </p>
-                  <div className="flex flex-wrap gap-1">
-                    <button
-                      onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
-                      className={`text-[10px] px-2 py-1 rounded-md border ${
-                        currentUser.email === 'admin@mystra.app'
-                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
-                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      👑 Proprietário
-                    </button>
-                    <button
-                      onClick={() => handleQuickSwitchAccount('ogum@mystra.app')}
-                      className={`text-[10px] px-2 py-1 rounded-md border ${
-                        currentUser.email === 'ogum@mystra.app'
-                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
-                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      ⚔️ Pai Ogum
-                    </button>
-                    <button
-                      onClick={() => handleQuickSwitchAccount('hecate@mystra.app')}
-                      className={`text-[10px] px-2 py-1 rounded-md border ${
-                        currentUser.email === 'hecate@mystra.app'
-                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
-                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      🌙 Bruxaria/Tarot
-                    </button>
-                    <button
-                      onClick={() => handleQuickSwitchAccount('quimbanda@mystra.app')}
-                      className={`text-[10px] px-2 py-1 rounded-md border ${
-                        currentUser.email === 'quimbanda@mystra.app'
-                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
-                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      🔱 Quimbanda
-                    </button>
-                    <button
-                      onClick={() => handleQuickSwitchAccount('usuario@mystra.app')}
-                      className={`text-[10px] px-2 py-1 rounded-md border ${
-                        currentUser.email === 'usuario@mystra.app'
-                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
-                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      👤 Conta Gratuita
-                    </button>
-                  </div>
-                </div>
               </div>
             ) : (
-              <button
-                onClick={() => setSection('auth')}
-                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-bold text-sm"
-              >
-                Entrar / Criar Conta
-              </button>
+              <div className="space-y-2">
+                <button
+                  onClick={() => setSection('auth')}
+                  className="w-full py-2.5 px-4 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs tracking-wide shadow-lg hover:brightness-110 transition"
+                >
+                  Entrar ou Criar Conta
+                </button>
+                <button
+                  onClick={handleGoogleLogin}
+                  disabled={googleLoading}
+                  className="w-full py-2.5 px-4 rounded-xl bg-[#160F24] hover:bg-[#221638] border border-[#D4AF37]/30 text-[#F6F1FF] font-semibold text-xs flex items-center justify-center gap-2 transition"
+                >
+                  <GoogleLogoSvg className="w-4 h-4" />
+                  <span>{googleLoading ? 'Conectando...' : 'Continuar com Google'}</span>
+                </button>
+              </div>
             )}
           </div>
 
-          {/* Menu de Navegação Principal (Todas as Telas da Imagem de Referência + Expansões MYSTRA) */}
+          {/* Menu de Navegação Principal — Ícones Minimalistas Dourados */}
           <nav className="p-3 space-y-1 overflow-x-auto md:overflow-visible flex md:block gap-1">
             {[
               { id: 'feed', label: 'Feed de Vídeos', icon: Play },
               { id: 'lives', label: 'MYSTRA LIVE', icon: Radio, badge: `${lives.length} AO VIVO` },
               { id: 'communities', label: 'Comunidades', icon: Users },
-              { id: 'temples', label: 'Templos & Terreiros', icon: Flame },
+              { id: 'temples', label: 'Templos & Terreiros', icon: Landmark },
               { id: 'events', label: 'Eventos & Giras', icon: Calendar },
               { id: 'marketplace', label: 'Marketplace & Oráculos', icon: ShoppingBag },
               { id: 'publish', label: 'Publicar Conteúdo', icon: PlusCircle },
-              { id: 'messages', label: 'Mensagens Privadas', icon: MessageCircle },
+              { id: 'messages', label: 'Mensagens', icon: MessageCircle },
               { id: 'notifications', label: 'Notificações', icon: Bell },
-              { id: 'wallet', label: 'Carteira & Ganhos Pix', icon: Wallet },
-              { id: 'profile', label: 'Meu Perfil & Planos', icon: Crown },
-              { id: 'admin', label: 'Painel Administrativo', icon: Sliders, highlight: true },
-              { id: 'legal', label: '14 Políticas & Regras', icon: FileText },
-              { id: 'splash', label: 'Tela Splash / Marca', icon: Sparkles },
+              { id: 'wallet', label: 'Carteira & Pix', icon: Wallet },
+              { id: 'profile', label: 'Perfil & Clubes', icon: Crown },
+              ...(currentUser && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(currentUser.role)
+                ? [{ id: 'admin', label: 'Painel Admin', icon: Sliders, highlight: true }]
+                : []),
+              { id: 'legal', label: 'Políticas & Regras', icon: FileText },
+              { id: 'splash', label: 'Sobre a MYSTRA', icon: Compass },
             ].map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -787,20 +849,23 @@ export default function MystraPlatformPage() {
                 <button
                   key={item.id}
                   onClick={() => setSection(item.id as MainSection)}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition whitespace-nowrap ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] font-medium transition whitespace-nowrap ${
                     active
-                      ? 'bg-gradient-to-r from-[#2E1065] to-[#1C142B] text-[#F5D061] border border-[#D4AF37]/60 shadow-lg'
+                      ? 'bg-gradient-to-r from-[#2E1065]/90 to-[#1A1228] text-[#FCE39A] border border-[#D4AF37]/50 shadow-lg'
                       : item.highlight
-                      ? 'text-[#F5D061] hover:bg-[#1C142B] border border-[#D4AF37]/20'
-                      : 'text-[#D1C7E0] hover:bg-[#1C142B] hover:text-white'
+                      ? 'text-[#F5D061] hover:bg-[#1A1228] border border-[#D4AF37]/20'
+                      : 'text-[#C6BCD8] hover:bg-[#160F24] hover:text-white border border-transparent'
                   }`}
                 >
                   <div className="flex items-center gap-3">
-                    <Icon className={`w-4 h-4 ${active ? 'text-[#D4AF37]' : 'text-[#A79EB8]'}`} />
+                    <Icon
+                      className={`w-4 h-4 ${active ? 'text-[#D4AF37]' : 'text-[#8C7FA6]'}`}
+                      strokeWidth={1.65}
+                    />
                     <span>{item.label}</span>
                   </div>
                   {item.badge && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">
+                    <span className="text-[9px] font-bold tracking-wider px-2 py-0.5 rounded-full bg-rose-600/90 text-white">
                       {item.badge}
                     </span>
                   )}
@@ -811,52 +876,60 @@ export default function MystraPlatformPage() {
         </div>
 
         {/* Rodapé da Sidebar */}
-        <div className="hidden md:block p-4 border-t border-[#D4AF37]/15 text-xs text-[#A79EB8]">
+        <div className="hidden md:block p-4 border-t border-[#D4AF37]/15 text-[11px] text-[#8C7FA6]">
           <div className="flex items-center justify-between">
-            <span>Status API & Banco:</span>
-            <span className="text-emerald-400 font-semibold flex items-center gap-1">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> Online
+            <span>Ecossistema MYSTRA</span>
+            <span className="text-emerald-400 font-semibold flex items-center gap-1.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Online
             </span>
           </div>
-          <p className="mt-1 text-[11px] text-[#A79EB8]/70">
-            Web Responsiva • Android • iOS Unificados
+          <p className="mt-1 text-[10px] text-[#8C7FA6]/75">
+            Web • Android • iOS Unificados
           </p>
         </div>
       </aside>
 
       {/* ÁREA CENTRAL DE CONTEÚDO */}
-      <main className="flex-1 min-w-0 overflow-y-auto">
+      <main className="flex-1 min-w-0 overflow-y-auto pb-20 md:pb-6">
         {/* ===================================================================
-            TELA 1: SPLASH SCREEN & IDENTIDADE VISUAL MYSTRA (Ref. Imagem 1)
+            TELA 1: SPLASH SCREEN & IDENTIDADE VISUAL MYSTRA
            =================================================================== */}
         {section === 'splash' && (
-          <div className="min-h-screen flex items-center justify-center p-6 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#2E1065] via-[#07050A] to-[#07050A]">
-            <div className="max-w-md w-full bg-[#110D1A]/90 border-2 border-[#D4AF37]/50 rounded-[36px] p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.2)] relative overflow-hidden">
-              <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-b from-[#2E1065] to-[#07050A] border-2 border-[#D4AF37] flex items-center justify-center shadow-[0_0_40px_rgba(212,175,55,0.4)] mb-6">
-                <Sparkles className="w-12 h-12 text-[#D4AF37]" />
+          <div className="min-h-screen flex items-center justify-center p-6">
+            <div className="max-w-md w-full mystra-card border-[#D4AF37]/45 rounded-[36px] p-9 text-center relative overflow-hidden">
+              <div className="w-28 h-28 mx-auto rounded-[28px] overflow-hidden border-2 border-[#D4AF37] shadow-[0_0_50px_rgba(212,175,55,0.35)] mb-6">
+                <img src="/icon.png" alt="Emblema MYSTRA" className="w-full h-full object-cover" />
               </div>
-              <h1 className="text-4xl font-black tracking-[0.25em] text-transparent bg-clip-text bg-gradient-to-r from-[#F5D061] via-[#D4AF37] to-[#FFF]">
+              <h1 className="font-display text-4xl font-bold tracking-[0.28em] mystra-gold-text">
                 MYSTRA
               </h1>
-              <p className="text-lg font-medium text-[#F8F5FF] mt-3">
-                Conectando pessoas, templos, terreiros, covens e tradições.
+              <p className="font-display text-base text-[#F6F1FF] mt-3 leading-relaxed">
+                Conectando almas, templos, terreiros, covens e tradições.
               </p>
-              <p className="text-xs text-[#A79EB8] mt-3 leading-relaxed">
-                Umbanda • Quimbanda & Kimbanda • Candomblé • Luciferianismo • Satanismo • Bruxaria • Wicca • Ocultismo • Esoterismo • Espiritualismo • Cartomancia & Oráculos
+              <p className="text-xs text-[#9E92B5] mt-3 leading-relaxed">
+                Umbanda • Quimbanda &amp; Kimbanda • Candomblé • Luciferianismo • Satanismo • Bruxaria • Wicca • Ocultismo • Esoterismo • Cartomancia &amp; Oráculos
               </p>
 
               <div className="mt-8 space-y-3">
                 <button
                   onClick={() => setSection('feed')}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-[#07050A] font-extrabold text-base shadow-lg hover:brightness-110 transition"
+                  className="w-full py-3.5 rounded-2xl mystra-gold-gradient text-[#06040A] font-extrabold text-sm tracking-wide shadow-lg hover:brightness-110 transition"
                 >
-                  Começar Experiência
+                  Explorar Feed Gratuitamente
+                </button>
+                <button
+                  onClick={handleGoogleLogin}
+                  disabled={googleLoading}
+                  className="w-full py-3.5 rounded-2xl bg-white hover:bg-neutral-100 text-neutral-900 font-bold text-sm flex items-center justify-center gap-3 shadow-md transition"
+                >
+                  <GoogleLogoSvg className="w-5 h-5" />
+                  <span>{googleLoading ? 'Conectando ao Google...' : 'Continuar com Google'}</span>
                 </button>
                 <button
                   onClick={() => setSection('auth')}
-                  className="w-full py-3 rounded-2xl bg-[#1C142B] border border-[#D4AF37]/40 text-[#F5D061] font-semibold text-sm hover:bg-[#2E1065] transition"
+                  className="w-full py-3 rounded-2xl bg-[#160F24] border border-[#D4AF37]/35 text-[#F5D061] font-semibold text-xs hover:bg-[#23143B] transition"
                 >
-                  Já tem uma conta? Entrar / Cadastrar
+                  Entrar ou Cadastrar com E-mail e Senha
                 </button>
               </div>
             </div>
@@ -864,24 +937,44 @@ export default function MystraPlatformPage() {
         )}
 
         {/* ===================================================================
-            TELA 2: LOGIN, CADASTRO E RECUPERAÇÃO DE SENHA (Ref. Imagem 2)
+            TELA 2: LOGIN, CADASTRO, CONTINUAR COM GOOGLE & RECUPERAÇÃO
            =================================================================== */}
         {section === 'auth' && (
           <div className="min-h-screen flex items-center justify-center p-6">
-            <div className="max-w-md w-full bg-[#110D1A] border border-[#D4AF37]/40 rounded-[32px] p-8 shadow-2xl">
+            <div className="max-w-md w-full mystra-card border-[#D4AF37]/40 rounded-[32px] p-8">
               <div className="text-center mb-6">
-                <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1C142B] border border-[#D4AF37] flex items-center justify-center mb-3">
-                  <Sparkles className="w-8 h-8 text-[#D4AF37]" />
+                <div className="w-20 h-20 mx-auto rounded-2xl overflow-hidden border border-[#D4AF37] shadow-[0_0_30px_rgba(212,175,55,0.28)] mb-4">
+                  <img src="/icon.png" alt="MYSTRA" className="w-full h-full object-cover" />
                 </div>
-                <h2 className="text-2xl font-black tracking-widest text-[#F5D061]">MYSTRA</h2>
-                <p className="text-sm text-[#A79EB8] mt-1">
+                <h2 className="font-display text-3xl font-bold tracking-[0.22em] mystra-gold-text">MYSTRA</h2>
+                <p className="text-xs text-[#9E92B5] mt-1.5">
                   {authMode === 'login'
-                    ? 'Entre na sua conta'
+                    ? 'Entre na sua conta para interagir, criar e monetizar'
                     : authMode === 'register'
-                    ? 'Crie sua conta gratuita ou de Criador'
-                    : 'Recuperar acesso à conta'}
+                    ? 'Crie sua conta gratuita ou de Criador de Conteúdo'
+                    : 'Recupere o acesso à sua conta'}
                 </p>
               </div>
+
+              {authMode !== 'recover' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleGoogleLogin}
+                    disabled={googleLoading}
+                    className="w-full py-3.5 px-4 rounded-xl bg-white hover:bg-neutral-100 text-neutral-900 font-bold text-sm flex items-center justify-center gap-3 shadow-md transition mb-5"
+                  >
+                    <GoogleLogoSvg className="w-5 h-5" />
+                    <span>{googleLoading ? 'Conectando ao Google...' : 'Continuar com Google'}</span>
+                  </button>
+
+                  <div className="flex items-center gap-3 mb-5">
+                    <div className="h-px flex-1 bg-[#D4AF37]/20" />
+                    <span className="text-[11px] uppercase tracking-widest text-[#8C7FA6]">ou com e-mail</span>
+                    <div className="h-px flex-1 bg-[#D4AF37]/20" />
+                  </div>
+                </>
+              )}
 
               <form onSubmit={handleAuthSubmit} className="space-y-4">
                 <div>
@@ -1147,20 +1240,20 @@ export default function MystraPlatformPage() {
                       onClick={() =>
                         setActivePostIndex((prev) => (prev > 0 ? prev - 1 : posts.length - 1))
                       }
-                      className="px-4 py-2 rounded-xl bg-[#110D1A] border border-[#D4AF37]/30 text-xs font-bold hover:border-[#D4AF37]"
+                      className="px-4 py-2 rounded-xl bg-[#100B18] border border-[#D4AF37]/30 text-xs font-semibold hover:border-[#D4AF37] flex items-center gap-1.5 transition"
                     >
-                      ⬆️ Vídeo Anterior
+                      <ChevronUp className="w-4 h-4 text-[#D4AF37]" strokeWidth={1.8} /> Vídeo Anterior
                     </button>
-                    <span className="text-xs text-[#A79EB8]">
-                      Vídeo {activePostIndex + 1} de {posts.length}
+                    <span className="text-xs text-[#9E92B5] font-medium">
+                      {activePostIndex + 1} / {posts.length}
                     </span>
                     <button
                       onClick={() =>
                         setActivePostIndex((prev) => (prev + 1 < posts.length ? prev + 1 : 0))
                       }
-                      className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black text-xs font-extrabold hover:brightness-110"
+                      className="px-4 py-2 rounded-xl mystra-gold-gradient text-[#06040A] text-xs font-bold hover:brightness-110 flex items-center gap-1.5 transition"
                     >
-                      ⬇️ Próximo Vídeo
+                      Próximo Vídeo <ChevronDown className="w-4 h-4" strokeWidth={2} />
                     </button>
                   </div>
                 </div>
@@ -1289,8 +1382,8 @@ export default function MystraPlatformPage() {
           <div className="p-4 md:p-6 max-w-6xl mx-auto">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
               <div>
-                <h2 className="text-2xl font-black text-[#F5D061] flex items-center gap-2">
-                  <Radio className="w-6 h-6 text-rose-500 animate-pulse" /> MYSTRA LIVE
+                <h2 className="font-display text-2xl font-bold mystra-gold-text flex items-center gap-2.5">
+                  <Radio className="w-6 h-6 text-rose-500 animate-pulse" strokeWidth={1.7} /> MYSTRA LIVE
                 </h2>
                 <p className="text-xs text-[#A79EB8]">
                   Transmissões ao vivo em andamento com chat em tempo real, convidados e presentes virtuais animados.
@@ -1451,7 +1544,7 @@ export default function MystraPlatformPage() {
         {section === 'communities' && (
           <div className="p-6 max-w-5xl mx-auto">
             <div className="mb-6">
-              <h2 className="text-2xl font-black text-[#F5D061]">Comunidades MYSTRA</h2>
+              <h2 className="font-display text-2xl font-bold mystra-gold-text">Comunidades MYSTRA</h2>
               <p className="text-xs text-[#A79EB8]">
                 Espaços plurais de estudo, fé, filosofia e troca de saberes — sem discriminação ou privilégio entre vertentes.
               </p>
@@ -1589,7 +1682,7 @@ export default function MystraPlatformPage() {
         {section === 'events' && (
           <div className="p-6 max-w-5xl mx-auto">
             <div className="mb-6">
-              <h2 className="text-2xl font-black text-[#F5D061]">Eventos, Giras, Sabás & Cursos</h2>
+              <h2 className="font-display text-2xl font-bold mystra-gold-text">Eventos, Giras, Sabás &amp; Cursos</h2>
               <p className="text-xs text-[#A79EB8]">
                 Participe de celebrações presenciais ou encontros online com emissão de ingresso digital na MYSTRA.
               </p>
@@ -1657,7 +1750,7 @@ export default function MystraPlatformPage() {
           <div className="p-6 max-w-6xl mx-auto">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
               <div>
-                <h2 className="text-2xl font-black text-[#F5D061]">Marketplace & Consultas Oraculares</h2>
+                <h2 className="font-display text-2xl font-bold mystra-gold-text">Marketplace &amp; Oráculos</h2>
                 <p className="text-xs text-[#A79EB8]">
                   Livros, Grimórios, Baralhos de Tarot, Búzios, Produtos Esotéricos, Cursos e Agendamento de Leituras.
                 </p>
@@ -1865,8 +1958,8 @@ export default function MystraPlatformPage() {
         {section === 'wallet' && (
           <div className="p-6 max-w-6xl mx-auto space-y-6">
             <div>
-              <h2 className="text-2xl font-black text-[#F5D061]">
-                Carteira Digital MYSTRA & Central de Recebíveis
+              <h2 className="font-display text-2xl font-bold mystra-gold-text">
+                Carteira Digital MYSTRA &amp; Recebíveis
               </h2>
               <p className="text-xs text-[#A79EB8]">
                 Controle transparente de Mystra Coins, Saldo Pendente (Garantia), Saldo Disponível e Saques via Pix.
@@ -2186,63 +2279,71 @@ export default function MystraPlatformPage() {
         )}
 
         {/* ===================================================================
-            TELA 13: PAINEL ADMINISTRATIVO MASTER — PROPRIETÁRIO (Ref. Imagem 13 + Seções 9 e 11)
+            TELA 13: PAINEL ADMINISTRATIVO MASTER — PROPRIETÁRIO
            =================================================================== */}
         {section === 'admin' && (
           <div className="p-6 max-w-6xl mx-auto space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#D4AF37]/30 pb-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#D4AF37]/25 pb-4">
               <div>
-                <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#F5D061]">
-                  Governança & Controle Financeiro Centralizado
+                <span className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#D4AF37]">
+                  Governança &amp; Controle Financeiro Centralizado
                 </span>
-                <h2 className="text-2xl font-black text-white">Painel Administrativo Master — MYSTRA</h2>
+                <h2 className="font-display text-2xl md:text-3xl font-bold mystra-gold-text mt-0.5">
+                  Painel Administrativo — MYSTRA
+                </h2>
               </div>
 
               {adminData ? (
                 <div className="flex flex-wrap gap-2">
                   {[
-                    { id: 'overview', label: '📊 Dashboard Geral' },
-                    { id: 'users', label: `👥 Usuários (${adminData.users?.length || adminData.kpis.totalUsers})` },
-                    { id: 'commissions', label: '⚙️ Configurar Comissões (Dinâmico)' },
-                    { id: 'payouts', label: '💸 Saques Pix & Repasses' },
-                    { id: 'moderation', label: '🛡️ Denúncias & Moderação' },
-                    { id: 'audit', label: '🔒 Logs de Auditoria' },
-                  ].map((t) => (
-                    <button
-                      key={t.id}
-                      onClick={() => setAdminTab(t.id as any)}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
-                        adminTab === t.id
-                          ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
-                          : 'bg-[#110D1A] text-[#D1C7E0] border-white/15 hover:border-[#D4AF37]'
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
+                    { id: 'overview', label: 'Dashboard', icon: BarChart3 },
+                    { id: 'users', label: `Usuários (${adminData.users?.length || adminData.kpis.totalUsers})`, icon: Users },
+                    { id: 'commissions', label: 'Comissões', icon: Sliders },
+                    { id: 'payouts', label: 'Saques Pix', icon: CreditCard },
+                    { id: 'moderation', label: 'Moderação', icon: ShieldAlert },
+                    { id: 'audit', label: 'Auditoria', icon: Lock },
+                  ].map((t) => {
+                    const TabIcon = t.icon;
+                    return (
+                      <button
+                        key={t.id}
+                        onClick={() => setAdminTab(t.id as any)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 ${
+                          adminTab === t.id
+                            ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37] font-bold'
+                            : 'bg-[#100B18] text-[#C6BCD8] border-white/10 hover:border-[#D4AF37]/50'
+                        }`}
+                      >
+                        <TabIcon className="w-3.5 h-3.5" strokeWidth={1.7} />
+                        {t.label}
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <button
-                  onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
-                  className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                  onClick={() => setSection('auth')}
+                  className="px-4 py-2.5 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs flex items-center gap-2"
                 >
-                  Alternar para Conta Proprietário (OWNER)
+                  <Lock className="w-3.5 h-3.5" /> Entrar como Administrador
                 </button>
               )}
             </div>
 
             {!adminData ? (
-              <div className="bg-[#110D1A] border border-red-500/40 rounded-2xl p-8 text-center">
-                <Lock className="w-10 h-10 text-[#D4AF37] mx-auto mb-3" />
-                <h3 className="text-lg font-bold text-white">Acesso Restrito a Administradores Autorizados (RBAC)</h3>
-                <p className="text-xs text-[#A79EB8] mt-1 mb-4">
-                  Sua conta atual ({currentUser?.role}) não possui privilégios administrativos. Clique abaixo para entrar como Proprietário.
+              <div className="mystra-card border-rose-500/35 rounded-3xl p-10 text-center max-w-lg mx-auto">
+                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1A1228] border border-[#D4AF37]/40 flex items-center justify-center mb-4">
+                  <Lock className="w-6 h-6 text-[#D4AF37]" strokeWidth={1.6} />
+                </div>
+                <h3 className="font-display text-xl font-bold text-white">Acesso Restrito (RBAC)</h3>
+                <p className="text-xs text-[#9E92B5] mt-2 mb-6 leading-relaxed">
+                  Esta área é exclusiva para o Proprietário e equipe autorizada da MYSTRA. Faça login com sua conta administrativa para continuar.
                 </p>
                 <button
-                  onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
-                  className="px-5 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                  onClick={() => setSection('auth')}
+                  className="px-6 py-3 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs tracking-wide"
                 >
-                  Entrar como Proprietário (admin@mystra.app)
+                  Ir para Tela de Login
                 </button>
               </div>
             ) : (
@@ -2821,6 +2922,44 @@ export default function MystraPlatformPage() {
           </div>
         )}
       </main>
+
+      {/* BARRA DE NAVEGAÇÃO INFERIOR FIXA PARA CELULAR (ESTILO TIKTOK / LUXO MÍSTICO) */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0C0814]/95 backdrop-blur-xl border-t border-[#D4AF37]/25 px-3 py-2 flex items-center justify-around">
+        {[
+          { id: 'feed', label: 'Início', icon: Play },
+          { id: 'communities', label: 'Comunidades', icon: Users },
+          { id: 'publish', label: '', icon: PlusCircle, isCenter: true },
+          { id: 'lives', label: 'LIVE', icon: Radio },
+          { id: currentUser ? 'wallet' : 'auth', label: currentUser ? 'Carteira' : 'Entrar', icon: currentUser ? Wallet : Crown },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = section === item.id;
+          if (item.isCenter) {
+            return (
+              <button
+                key="mobile-publish"
+                onClick={() => setSection(currentUser ? 'publish' : 'auth')}
+                className="-mt-5 w-12 h-12 rounded-2xl mystra-gold-gradient text-[#06040A] flex items-center justify-center shadow-[0_0_20px_rgba(212,175,55,0.5)] border-2 border-[#06040A]"
+                aria-label="Publicar"
+              >
+                <PlusCircle className="w-6 h-6" strokeWidth={2} />
+              </button>
+            );
+          }
+          return (
+            <button
+              key={item.id}
+              onClick={() => setSection(item.id as MainSection)}
+              className={`flex flex-col items-center gap-0.5 px-2 py-1 transition ${
+                active ? 'text-[#F5D061]' : 'text-[#8C7FA6]'
+              }`}
+            >
+              <Icon className="w-5 h-5" strokeWidth={active ? 2 : 1.5} />
+              <span className="text-[10px] font-medium">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* MODAL GLOBAL DA LOJA DE PRESENTES VIRTUAIS (ROSA, TRIDENTE DE EXU, BODE, DRAGÃO, PORTAL...) */}
       {giftModalTarget && (

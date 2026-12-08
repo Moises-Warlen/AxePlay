@@ -12,8 +12,12 @@
     "build:aab": "npx eas-cli build -p android --profile production"
   },
   "dependencies": {
+    "@expo/vector-icons": "^15.0.2",
     "expo": "58.0.23",
+    "expo-auth-session": "~58.0.20",
+    "expo-crypto": "~58.0.9",
     "expo-status-bar": "~58.0.4",
+    "expo-web-browser": "~58.1.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.1",

@@ -5,11 +5,15 @@ module.exports = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        display: ["var(--font-display)", "Georgia", "serif"],
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+      },
       colors: {
         mystra: {
-          abyss: "#07050A",
-          obsidian: "#110D1A",
-          nebula: "#1C142B",
+          abyss: "#06040A",
+          obsidian: "#100B18",
+          nebula: "#1A1228",
           purpleDeep: "#2E1065",
           purpleGlow: "#7E22CE",
           gold: "#D4AF37",
