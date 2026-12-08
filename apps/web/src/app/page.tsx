@@ -126,6 +126,7 @@ export default function MystraPlatformPage() {
   const [apiStatus, setApiStatus] = useState<'connecting' | 'online' | 'error'>('connecting');
   const [posts, setPosts] = useState<any[]>([]);
   const [activePostIndex, setActivePostIndex] = useState<number>(0);
+  const [failedVideoIds, setFailedVideoIds] = useState<Record<string, boolean>>({});
   const [lives, setLives] = useState<any[]>([]);
   const [selectedLive, setSelectedLive] = useState<any>(null);
   const [liveChatInput, setLiveChatInput] = useState<string>('');
@@ -541,7 +542,7 @@ export default function MystraPlatformPage() {
     const data = await res.json();
     if (res.ok) {
       notify(
-        `Recarga de +${coinsAmount} Mystra Coins Confirmada! 🪙`,
+        `Recarga de +${coinsAmount} Mystra Coins Confirmada! coins`,
         `Saldo atual: ${data.wallet.coinBalance} moedas disponíveis para presentes.`
       );
       await refreshAllData();
@@ -1153,17 +1154,28 @@ export default function MystraPlatformPage() {
                 {/* Player Vertical Estilo TikTok (9:16) */}
                 <div className="lg:col-span-7 flex flex-col items-center">
                   <div className="relative w-full max-w-[420px] aspect-[9/16] rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/40 shadow-[0_0_50px_rgba(0,0,0,0.9)]">
-                    <video
-                      key={currentPost.id}
-                      src={currentPost.videoUrl}
-                      poster={currentPost.thumbnailUrl}
-                      className="w-full h-full object-cover"
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      controls
-                    />
+                    {currentPost.videoUrl && !failedVideoIds[currentPost.id] ? (
+                      <video
+                        key={currentPost.id}
+                        src={currentPost.videoUrl}
+                        poster={currentPost.thumbnailUrl}
+                        className="w-full h-full object-cover"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        controls
+                        onError={() =>
+                          setFailedVideoIds((prev) => ({ ...prev, [currentPost.id]: true }))
+                        }
+                      />
+                    ) : (
+                      <img
+                        src={currentPost.thumbnailUrl}
+                        alt={currentPost.caption}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
 
                     {/* Topo do Player: Para Você | Seguindo | Badge de Tradição */}
                     <div className="absolute top-4 inset-x-4 flex items-center justify-between pointer-events-none">
@@ -1212,7 +1224,7 @@ export default function MystraPlatformPage() {
                           <Gift className="w-6 h-6 text-black" />
                         </div>
                         <span className="text-[11px] font-extrabold text-[#F5D061] mt-1 drop-shadow">
-                          {currentPost.giftsTotalCoins} 🪙
+                          {currentPost.giftsTotalCoins} coins
                         </span>
                       </button>
 
@@ -1333,7 +1345,7 @@ export default function MystraPlatformPage() {
                           <span className="text-[10px] font-semibold text-white truncate w-full text-center mt-1">
                             {g.name}
                           </span>
-                          <span className="text-[10px] text-[#F5D061] font-bold">{g.coinCost} 🪙</span>
+                          <span className="text-[10px] text-[#F5D061] font-bold">{g.coinCost} coins</span>
                         </button>
                       ))}
                     </div>
@@ -1464,16 +1476,27 @@ export default function MystraPlatformPage() {
                 {/* Player da Live */}
                 <div className="lg:col-span-7">
                   <div className="relative aspect-[9/14] max-h-[680px] w-full rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/50 shadow-2xl">
-                    <video
-                      key={selectedLive.id}
-                      src={selectedLive.playbackUrl}
-                      poster={selectedLive.thumbnailUrl}
-                      className="w-full h-full object-cover"
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                    />
+                    {selectedLive.playbackUrl && !failedVideoIds[selectedLive.id] ? (
+                      <video
+                        key={selectedLive.id}
+                        src={selectedLive.playbackUrl}
+                        poster={selectedLive.thumbnailUrl}
+                        className="w-full h-full object-cover"
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        onError={() =>
+                          setFailedVideoIds((prev) => ({ ...prev, [selectedLive.id]: true }))
+                        }
+                      />
+                    ) : (
+                      <img
+                        src={selectedLive.thumbnailUrl}
+                        alt={selectedLive.title}
+                        className="w-full h-full object-cover"
+                      />
+                    )}
 
                     {/* Topo da Live */}
                     <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
@@ -1562,7 +1585,7 @@ export default function MystraPlatformPage() {
                         🎁 Enviar Presente Instantâneo na Live
                       </span>
                       <span className="text-xs text-[#A79EB8]">
-                        Seu Saldo: <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} 🪙</strong>
+                        Seu Saldo: <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} coins</strong>
                       </span>
                     </div>
                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-60 overflow-y-auto p-1">
@@ -1580,7 +1603,7 @@ export default function MystraPlatformPage() {
                         >
                           <div className="text-2xl group-hover:scale-125 transition">{gift.iconEmoji}</div>
                           <p className="text-[10px] font-bold text-white truncate mt-1">{gift.name}</p>
-                          <p className="text-[10px] text-[#F5D061] font-extrabold">{gift.coinCost} 🪙</p>
+                          <p className="text-[10px] text-[#F5D061] font-extrabold">{gift.coinCost} coins</p>
                         </button>
                       ))}
                     </div>
@@ -2024,20 +2047,20 @@ export default function MystraPlatformPage() {
               <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-5">
                 <p className="text-xs text-[#A79EB8] uppercase">Saldo de Moedas (Presentes)</p>
                 <p className="text-2xl font-black text-[#F5D061] mt-1">
-                  🪙 {walletData?.coinBalance || 0} Coins
+                  coins {walletData?.coinBalance || 0} Coins
                 </p>
                 <div className="flex gap-2 mt-3">
                   <button
                     onClick={() => handleBuyCoins(500)}
                     className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] text-black font-bold text-xs"
                   >
-                    +500 🪙 (R$ 50)
+                    +500 coins (R$ 50)
                   </button>
                   <button
                     onClick={() => handleBuyCoins(1500)}
                     className="px-2.5 py-1.5 rounded-lg bg-[#1C142B] border border-[#D4AF37] text-[#F5D061] font-bold text-xs"
                   >
-                    +1.500 🪙
+                    +1.500 coins
                   </button>
                 </div>
               </div>
@@ -2588,7 +2611,7 @@ export default function MystraPlatformPage() {
                                   </p>
                                 </td>
                                 <td className="py-3 pr-3">
-                                  <p className="text-[#F5D061] font-bold">🪙 {u.wallet?.coinBalance || 0} coins</p>
+                                  <p className="text-[#F5D061] font-bold">{u.wallet?.coinBalance || 0} coins</p>
                                   <p className="text-emerald-400 text-[11px]">
                                     Disp.: R$ {((u.wallet?.availableBalanceCents || 0) / 100).toFixed(2)}
                                   </p>
@@ -2729,9 +2752,9 @@ export default function MystraPlatformPage() {
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex items-center gap-4">
+                              <div className="flex items-center gap-4 shrink-0">
                                 <div className="text-right">
-                                  <p className="text-lg font-black text-[#F5D061]">
+                                  <p className="text-lg font-black text-[#F5D061] whitespace-nowrap">
                                     {(rule.percentageBps / 100).toFixed(2)}%
                                     {rule.fixedFeeCents > 0 &&
                                       ` + R$ ${(rule.fixedFeeCents / 100).toFixed(2)}`}
@@ -3025,7 +3048,7 @@ export default function MystraPlatformPage() {
                 </h3>
                 <p className="text-xs text-[#A79EB8]">
                   Seu saldo atual:{' '}
-                  <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} Mystra Coins 🪙</strong>
+                  <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} Mystra Coins coins</strong>
                 </p>
               </div>
               <button
@@ -3047,7 +3070,7 @@ export default function MystraPlatformPage() {
                   <span className="text-xs font-extrabold text-white mt-2">{gift.name}</span>
                   <span className="text-[10px] text-[#A79EB8] line-clamp-1">{gift.traditionCategory}</span>
                   <span className="mt-2 px-3 py-1 rounded-full bg-[#D4AF37] text-black font-black text-xs">
-                    {gift.coinCost} 🪙 (R$ {(gift.baseValueCents / 100).toFixed(2)})
+                    {gift.coinCost} coins (R$ {(gift.baseValueCents / 100).toFixed(2)})
                   </span>
                 </button>
               ))}
