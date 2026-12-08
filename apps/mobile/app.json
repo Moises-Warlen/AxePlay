@@ -26,7 +26,15 @@
       }
     },
     "plugins": [
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "A MYSTRA precisa de acesso às suas fotos e vídeos para você publicar no feed.",
+          "cameraPermission": "A MYSTRA precisa de acesso à câmera para gravar vídeos e tirar fotos."
+        }
+      ]
     ],
     "extra": {
       "eas": {

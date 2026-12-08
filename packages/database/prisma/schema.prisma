@@ -680,3 +680,13 @@ model AuditLog {
 
   actor      User     @relation(fields: [actorId], references: [id])
 }
+
+model MediaAsset {
+  id         String   @id @default(uuid())
+  uploaderId String
+  mimeType   String
+  fileName   String?
+  sizeBytes  Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+}

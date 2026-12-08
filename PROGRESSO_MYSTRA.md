@@ -111,4 +111,7 @@ Na pasta raiz `C:\Users\Moises\Desktop\AxePlay`:
   - Emblema oficial dourado `icon.png` integrado na Web (logo, splash, auth, favicon) e no APK Android (`versionCode: 2`).
   - **Login com Google OAuth 2.0** implementado e **ATIVADO** com Client ID oficial (`890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com`) no Backend (`POST /api/auth/google`), Web (`https://mystra-psi.vercel.app`) e App Mobile (`eas.json` + `App.tsx`).
   - **Segurança para Público Geral:** Removido auto-login de Admin e alternador de contas demo da barra lateral; sessão persistida via `localStorage` e Painel Admin restrito exclusivamente a administradores autenticados.
-  - **App Mobile v1.1** expandido com Login/Cadastro + Google, Feed, MYSTRA LIVE, Comunidades, Publicação, Marketplace e Carteira Pix.
+  - **Experiência TikTok + Upload Real de Fotos & Vídeos (v1.2):**
+    - Backend com `MediaAsset` no PostgreSQL/SQLite + rotas `/api/media/upload` e `/api/media/:id` (streaming com `HTTP 206 Range` para vídeos).
+    - Web com seletor real de vídeo/foto do dispositivo, preview 9:16, arrastar verticalmente (swipe), duplo toque para curtir, botão Seguir (`+`) no avatar, botão som/mudo, compartilhamento nativo e gaveta modal de comentários ao clicar no ícone 💬.
+    - App Mobile (`v1.2`) com `FlatList` tela cheia estilo TikTok (`pagingEnabled`), player real `expo-video`, galeria/câmera (`expo-image-picker`), gaveta de comentários e botão seguir.

@@ -44,6 +44,14 @@ import {
   CreditCard,
   Compass,
   Moon,
+  Upload,
+  Video,
+  Image as ImageIcon,
+  Volume2,
+  VolumeX,
+  UserPlus,
+  UserCheck,
+  X,
 } from 'lucide-react';
 
 function normalizeApiUrl(raw?: string): string {
@@ -62,6 +70,61 @@ async function safeJson(res: Response): Promise<any> {
   } catch {
     return { error: `Servidor respondeu com status ${res.status}. Tente novamente em instantes.` };
   }
+}
+
+async function prepareMediaPayload(file: File): Promise<{ dataBase64: string; mimeType: string; fileName: string }> {
+  if (file.type.startsWith('image/')) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new window.Image();
+        img.onload = () => {
+          const maxDim = 1280;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve({ dataBase64: String(reader.result), mimeType: file.type, fileName: file.name });
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          const compressed = canvas.toDataURL('image/jpeg', 0.84);
+          resolve({ dataBase64: compressed, mimeType: 'image/jpeg', fileName: file.name });
+        };
+        img.onerror = () => resolve({ dataBase64: String(reader.result), mimeType: file.type, fileName: file.name });
+        img.src = String(reader.result);
+      };
+      reader.onerror = () => reject(new Error('Falha ao ler a foto selecionada.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Vídeo (MP4 / WEBM / MOV)
+  if (file.size > 16 * 1024 * 1024) {
+    throw new Error('O vídeo selecionado passa de 16 MB. Envie um vídeo curto (até 16 MB) estilo TikTok.');
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () =>
+      resolve({
+        dataBase64: String(reader.result),
+        mimeType: file.type || 'video/mp4',
+        fileName: file.name,
+      });
+    reader.onerror = () => reject(new Error('Falha ao ler o vídeo selecionado.'));
+    reader.readAsDataURL(file);
+  });
 }
 
 const API_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL);
@@ -129,6 +192,13 @@ export default function MystraPlatformPage() {
   const [posts, setPosts] = useState<any[]>([]);
   const [activePostIndex, setActivePostIndex] = useState<number>(0);
   const [failedVideoIds, setFailedVideoIds] = useState<Record<string, boolean>>({});
+  const [isMuted, setIsMuted] = useState<boolean>(true);
+  const [likedPostIds, setLikedPostIds] = useState<Record<string, boolean>>({});
+  const [savedPostIds, setSavedPostIds] = useState<Record<string, boolean>>({});
+  const [followedAuthorIds, setFollowedAuthorIds] = useState<Record<string, boolean>>({});
+  const [commentsModalPostId, setCommentsModalPostId] = useState<string | null>(null);
+  const [touchStartY, setTouchStartY] = useState<number | null>(null);
+  const [heartBurst, setHeartBurst] = useState<boolean>(false);
   const [lives, setLives] = useState<any[]>([]);
   const [selectedLive, setSelectedLive] = useState<any>(null);
   const [liveChatInput, setLiveChatInput] = useState<string>('');
@@ -158,7 +228,11 @@ export default function MystraPlatformPage() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [commentInput, setCommentInput] = useState<string>('');
 
-  // Formulário de Publicação
+  // Formulário de Publicação (Vídeo e Foto Real estilo TikTok)
+  const [pubMediaType, setPubMediaType] = useState<'VIDEO' | 'IMAGE'>('VIDEO');
+  const [pubFile, setPubFile] = useState<File | null>(null);
+  const [pubPreviewUrl, setPubPreviewUrl] = useState<string | null>(null);
+  const [uploadingMedia, setUploadingMedia] = useState<boolean>(false);
   const [pubCaption, setPubCaption] = useState<string>('');
   const [pubTradition, setPubTradition] = useState<string>('Umbanda & Candomblé');
   const [pubVisibility, setPubVisibility] = useState<string>('PUBLIC');
@@ -356,9 +430,9 @@ export default function MystraPlatformPage() {
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ accessToken: tokenResponse.access_token }),
             });
-            const data = await res.json();
+            const data = await safeJson(res);
             if (!res.ok) {
-              notify('Erro ao entrar com Google', data.error, 'error');
+              notify('Erro ao entrar com Google', data.error || 'Falha na autenticação.', 'error');
               setGoogleLoading(false);
               return;
             }
@@ -379,8 +453,15 @@ export default function MystraPlatformPage() {
             setGoogleLoading(false);
           }
         },
-        error_callback: () => {
+        error_callback: (err: any) => {
           setGoogleLoading(false);
+          if (err?.type === 'popup_failed_to_open') {
+            notify(
+              'Pop-up bloqueado pelo navegador',
+              'Permita pop-ups para abrir a janela do Google ou entre com E-mail e Senha.',
+              'error'
+            );
+          }
         },
       });
       client.requestAccessToken();
@@ -450,31 +531,89 @@ export default function MystraPlatformPage() {
   }
 
   async function handleLikePost(postId: string) {
-    if (!token) return setSection('auth');
+    if (!token) {
+      notify('Entre na sua conta', 'Faça login para curtir publicações.');
+      setSection('auth');
+      return;
+    }
     const res = await fetch(`${API_URL}/posts/${postId}/like`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.ok) {
+      const data = await safeJson(res);
+      setLikedPostIds((prev) => ({ ...prev, [postId]: Boolean(data.liked) }));
       await refreshPublicData();
     }
   }
 
+  async function handleFollowAuthor(authorId: string, authorName: string) {
+    if (!token) {
+      notify('Entre na sua conta', 'Faça login para seguir criadores.');
+      setSection('auth');
+      return;
+    }
+    const res = await fetch(`${API_URL}/users/${authorId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await safeJson(res);
+    if (res.ok) {
+      setFollowedAuthorIds((prev) => ({ ...prev, [authorId]: Boolean(data.following) }));
+      notify(data.following ? `Agora você segue ${authorName}!` : `Você deixou de seguir ${authorName}.`);
+    } else if (data.error) {
+      notify('Aviso', data.error, 'error');
+    }
+  }
+
+  async function handleSharePost(post: any) {
+    const shareUrl =
+      typeof window !== 'undefined' ? `${window.location.origin}/?video=${post.id}` : `https://mystra-psi.vercel.app/?video=${post.id}`;
+    try {
+      await fetch(`${API_URL}/posts/${post.id}/share`, { method: 'POST' });
+      if (typeof navigator !== 'undefined' && navigator.share) {
+        await navigator.share({
+          title: `MYSTRA — @${post.author?.username}`,
+          text: post.caption,
+          url: shareUrl,
+        });
+      } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        await navigator.clipboard.writeText(shareUrl);
+        notify('Link copiado para compartilhar!', shareUrl);
+      } else {
+        notify('Link pronto para compartilhar!', shareUrl);
+      }
+      await refreshPublicData();
+    } catch {
+      notify('Link pronto para compartilhar!', shareUrl);
+    }
+  }
+
   async function handleBookmarkPost(postId: string) {
-    if (!token) return setSection('auth');
+    if (!token) {
+      notify('Entre na sua conta', 'Faça login para salvar nos favoritos.');
+      setSection('auth');
+      return;
+    }
     const res = await fetch(`${API_URL}/posts/${postId}/bookmark`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.ok) {
-      const data = await res.json();
-      notify(data.saved ? 'Salvo nos seus Favoritos ✨' : 'Removido dos Favoritos');
+      const data = await safeJson(res);
+      setSavedPostIds((prev) => ({ ...prev, [postId]: Boolean(data.saved) }));
+      notify(data.saved ? 'Salvo nos seus Favoritos' : 'Removido dos Favoritos');
       await refreshPublicData();
     }
   }
 
   async function handleAddComment(postId: string) {
-    if (!token) return setSection('auth');
+    if (!token) {
+      notify('Entre na sua conta', 'Faça login para comentar.');
+      setCommentsModalPostId(null);
+      setSection('auth');
+      return;
+    }
     if (!commentInput.trim()) return;
     const res = await fetch(`${API_URL}/posts/${postId}/comments`, {
       method: 'POST',
@@ -570,33 +709,91 @@ export default function MystraPlatformPage() {
     }
   }
 
+  function handleSelectMediaFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isVideo = file.type.startsWith('video/');
+    const isImage = file.type.startsWith('image/');
+    if (!isVideo && !isImage) {
+      notify('Formato inválido', 'Escolha um vídeo (MP4, MOV, WEBM) ou foto (JPG, PNG, WEBP).', 'error');
+      return;
+    }
+    if (isVideo && file.size > 16 * 1024 * 1024) {
+      notify('Vídeo muito grande', 'Escolha um vídeo curto de até 16 MB.', 'error');
+      return;
+    }
+    setPubMediaType(isVideo ? 'VIDEO' : 'IMAGE');
+    setPubFile(file);
+    const localUrl = URL.createObjectURL(file);
+    setPubPreviewUrl(localUrl);
+  }
+
   async function handlePublishPost(e: React.FormEvent) {
     e.preventDefault();
-    if (!token) return setSection('auth');
-    const priceCents = Math.round(( parseFloat(pubPriceReais || '0') || 0 ) * 100);
-    const res = await fetch(`${API_URL}/posts`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        caption: pubCaption,
-        traditionTag: pubTradition,
-        locationName: pubLocation,
-        visibility: priceCents > 0 ? 'PAY_PER_VIEW' : pubVisibility,
-        priceCents,
-      }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setPubCaption('');
-      notify('Publicação lançada no Feed MYSTRA!', 'Seu vídeo já está disponível para a comunidade.');
-      await refreshAllData();
-      setSection('feed');
-      setActivePostIndex(0);
-    } else {
-      notify('Erro ao publicar', data.error, 'error');
+    if (!token) {
+      notify('Faça login para publicar', 'Entre ou crie sua conta gratuita na MYSTRA.');
+      setSection('auth');
+      return;
+    }
+    if (!pubFile) {
+      notify('Selecione um vídeo ou foto', 'Toque na área de upload para escolher um vídeo ou foto da galeria.', 'error');
+      return;
+    }
+
+    setUploadingMedia(true);
+    try {
+      const payload = await prepareMediaPayload(pubFile);
+      const uploadRes = await fetch(`${API_URL}/media/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const uploadData = await safeJson(uploadRes);
+      if (!uploadRes.ok) {
+        notify('Erro no upload da mídia', uploadData.error || 'Tente um arquivo menor.', 'error');
+        return;
+      }
+
+      const priceCents = Math.round((parseFloat(pubPriceReais || '0') || 0) * 100);
+      const res = await fetch(`${API_URL}/posts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          caption: pubCaption,
+          mediaType: uploadData.mediaType,
+          videoUrl: uploadData.mediaType === 'VIDEO' ? uploadData.url : null,
+          thumbnailUrl: uploadData.mediaType === 'IMAGE' ? uploadData.url : undefined,
+          traditionTag: pubTradition,
+          locationName: pubLocation,
+          visibility: priceCents > 0 ? 'PAY_PER_VIEW' : pubVisibility,
+          priceCents,
+        }),
+      });
+      const data = await safeJson(res);
+      if (res.ok) {
+        setPubCaption('');
+        setPubFile(null);
+        setPubPreviewUrl(null);
+        notify(
+          uploadData.mediaType === 'VIDEO' ? 'Vídeo publicado no Feed!' : 'Foto publicada no Feed!',
+          'Sua publicação já está disponível para toda a comunidade MYSTRA.'
+        );
+        await refreshAllData();
+        setSection('feed');
+        setActivePostIndex(0);
+      } else {
+        notify('Erro ao publicar', data.error || 'Tente novamente.', 'error');
+      }
+    } catch (err: any) {
+      notify('Erro no upload', err.message || 'Falha ao enviar arquivo.', 'error');
+    } finally {
+      setUploadingMedia(false);
     }
   }
 
@@ -1153,10 +1350,34 @@ export default function MystraPlatformPage() {
 
             {currentPost ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                {/* Player Vertical Estilo TikTok (9:16) */}
+                {/* Player Vertical Estilo TikTok (9:16) — Arraste pra cima/baixo + Duplo Toque + Fotos & Vídeos Reais */}
                 <div className="lg:col-span-7 flex flex-col items-center">
-                  <div className="relative w-full max-w-[420px] aspect-[9/16] rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/40 shadow-[0_0_50px_rgba(0,0,0,0.9)]">
-                    {currentPost.videoUrl && !failedVideoIds[currentPost.id] ? (
+                  <div
+                    className="relative w-full max-w-[420px] aspect-[9/16] rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/40 shadow-[0_0_50px_rgba(0,0,0,0.9)] select-none"
+                    onTouchStart={(e) => setTouchStartY(e.touches[0].clientY)}
+                    onTouchEnd={(e) => {
+                      if (touchStartY === null) return;
+                      const deltaY = touchStartY - e.changedTouches[0].clientY;
+                      if (deltaY > 55) {
+                        setActivePostIndex((prev) => (prev + 1 < posts.length ? prev + 1 : 0));
+                      } else if (deltaY < -55) {
+                        setActivePostIndex((prev) => (prev > 0 ? prev - 1 : posts.length - 1));
+                      }
+                      setTouchStartY(null);
+                    }}
+                    onDoubleClick={() => {
+                      setHeartBurst(true);
+                      setTimeout(() => setHeartBurst(false), 750);
+                      handleLikePost(currentPost.id);
+                    }}
+                  >
+                    {currentPost.mediaType === 'IMAGE' || !currentPost.videoUrl || failedVideoIds[currentPost.id] ? (
+                      <img
+                        src={currentPost.thumbnailUrl || currentPost.videoUrl}
+                        alt={currentPost.caption}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
                       <video
                         key={currentPost.id}
                         src={currentPost.videoUrl}
@@ -1164,54 +1385,121 @@ export default function MystraPlatformPage() {
                         className="w-full h-full object-cover"
                         autoPlay
                         loop
-                        muted
+                        muted={isMuted}
                         playsInline
-                        controls
+                        onClick={(e) => {
+                          const vid = e.currentTarget;
+                          if (vid.paused) vid.play();
+                          else vid.pause();
+                        }}
                         onError={() =>
                           setFailedVideoIds((prev) => ({ ...prev, [currentPost.id]: true }))
                         }
                       />
-                    ) : (
-                      <img
-                        src={currentPost.thumbnailUrl}
-                        alt={currentPost.caption}
-                        className="w-full h-full object-cover"
-                      />
                     )}
 
-                    {/* Topo do Player: Para Você | Seguindo | Badge de Tradição */}
-                    <div className="absolute top-4 inset-x-4 flex items-center justify-between pointer-events-none">
+                    {/* Animação de Coração no Duplo Toque (Igual TikTok) */}
+                    {heartBurst && (
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-30">
+                        <Heart className="w-24 h-24 text-rose-500 fill-rose-500 animate-ping" />
+                      </div>
+                    )}
+
+                    {/* Topo do Player: Para Você | Seguindo | Badge de Tradição + Botão Som */}
+                    <div className="absolute top-4 inset-x-4 flex items-center justify-between z-20">
                       <div className="flex items-center gap-3 bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10">
                         <span className="text-xs font-bold text-[#F5D061] border-b-2 border-[#D4AF37] pb-0.5">
                           Para você
                         </span>
-                        <span className="text-xs text-white/70">Seguindo</span>
+                        <span className="text-xs text-white/70">
+                          {currentPost.mediaType === 'IMAGE' ? 'Foto' : 'Vídeo'}
+                        </span>
                       </div>
-                      <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#2E1065]/90 border border-[#D4AF37]/50 text-[#F5D061]">
-                        {currentPost.traditionTag}
-                      </span>
+
+                      <div className="flex items-center gap-2">
+                        {currentPost.mediaType !== 'IMAGE' && currentPost.videoUrl && !failedVideoIds[currentPost.id] && (
+                          <button
+                            onClick={() => setIsMuted((m) => !m)}
+                            title={isMuted ? 'Ativar som' : 'Silenciar'}
+                            className="w-8 h-8 rounded-full bg-black/65 border border-white/20 flex items-center justify-center text-white hover:border-[#D4AF37]"
+                          >
+                            {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-[#F5D061]" />}
+                          </button>
+                        )}
+                        <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#2E1065]/90 border border-[#D4AF37]/50 text-[#F5D061] max-w-[140px] truncate">
+                          {currentPost.traditionTag}
+                        </span>
+                      </div>
                     </div>
 
-                    {/* Botões Laterais Direitos do TikTok (Curtir, Comentar, Presentear, Salvar, Compartilhar) */}
-                    <div className="absolute right-3 bottom-24 flex flex-col items-center gap-4 z-20">
+                    {/* Botões Laterais Direitos do TikTok (Seguir, Curtir, Comentar, Presentear, Salvar, Compartilhar) */}
+                    <div className="absolute right-3 bottom-20 flex flex-col items-center gap-3.5 z-20">
+                      {/* Avatar + Botão Seguir (Igual TikTok) */}
+                      <button
+                        onClick={() => handleFollowAuthor(currentPost.author.id, currentPost.author.displayName)}
+                        className="relative flex flex-col items-center mb-1 group"
+                        title="Seguir criador"
+                      >
+                        <img
+                          src={
+                            currentPost.author?.avatarUrl ||
+                            'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'
+                          }
+                          alt={currentPost.author?.displayName}
+                          className="w-12 h-12 rounded-full border-2 border-[#D4AF37] object-cover shadow-lg"
+                        />
+                        <span
+                          className={`-mt-2.5 w-6 h-6 rounded-full flex items-center justify-center border-2 border-[#06040A] transition ${
+                            followedAuthorIds[currentPost.author.id]
+                              ? 'bg-emerald-500 text-black'
+                              : 'bg-rose-600 text-white group-hover:scale-110'
+                          }`}
+                        >
+                          {followedAuthorIds[currentPost.author.id] ? (
+                            <UserCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <UserPlus className="w-3.5 h-3.5" />
+                          )}
+                        </span>
+                      </button>
+
+                      {/* Curtir */}
                       <button
                         onClick={() => handleLikePost(currentPost.id)}
                         className="flex flex-col items-center group"
+                        aria-label="Curtir"
                       >
-                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center group-hover:border-rose-500 group-hover:bg-rose-950/60 transition">
-                          <Heart className="w-6 h-6 text-rose-500 fill-rose-500" />
+                        <div
+                          className={`w-12 h-12 rounded-full bg-black/65 border flex items-center justify-center transition ${
+                            likedPostIds[currentPost.id]
+                              ? 'border-rose-500 bg-rose-950/70 scale-105'
+                              : 'border-white/20 group-hover:border-rose-500'
+                          }`}
+                        >
+                          <Heart
+                            className={`w-6 h-6 transition ${
+                              likedPostIds[currentPost.id]
+                                ? 'text-rose-500 fill-rose-500'
+                                : 'text-rose-500 fill-rose-500/70'
+                            }`}
+                          />
                         </div>
                         <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.likesCount}</span>
                       </button>
 
-                      <button className="flex flex-col items-center">
-                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
+                      {/* Comentários — ABRE GAVETA MODAL ESTILO TIKTOK! */}
+                      <button
+                        onClick={() => setCommentsModalPostId(currentPost.id)}
+                        className="flex flex-col items-center group"
+                        aria-label="Abrir comentários"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 group-hover:border-[#D4AF37] flex items-center justify-center transition">
                           <MessageCircle className="w-6 h-6 text-white" />
                         </div>
                         <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.commentsCount}</span>
                       </button>
 
-                      {/* Botão Enviar Presente Virtual (Rosa, Tridente de Exu, Bode, Dragão...) */}
+                      {/* Enviar Presente Virtual (Rosa, Tridente de Exu, Bode, Dragão...) */}
                       <button
                         onClick={() =>
                           setGiftModalTarget({
@@ -1221,6 +1509,7 @@ export default function MystraPlatformPage() {
                           })
                         }
                         className="flex flex-col items-center group"
+                        aria-label="Enviar presente"
                       >
                         <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#2E1065] to-[#D4AF37] border-2 border-[#F5D061] flex items-center justify-center shadow-[0_0_20px_rgba(212,175,55,0.6)] group-hover:scale-110 transition">
                           <Gift className="w-6 h-6 text-black" />
@@ -1230,21 +1519,35 @@ export default function MystraPlatformPage() {
                         </span>
                       </button>
 
+                      {/* Salvar nos Favoritos */}
                       <button
                         onClick={() => handleBookmarkPost(currentPost.id)}
-                        className="flex flex-col items-center"
+                        className="flex flex-col items-center group"
+                        aria-label="Salvar nos favoritos"
                       >
-                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
-                          <Bookmark className="w-5 h-5 text-[#F5D061]" />
+                        <div
+                          className={`w-12 h-12 rounded-full bg-black/65 border flex items-center justify-center transition ${
+                            savedPostIds[currentPost.id]
+                              ? 'border-[#D4AF37] bg-[#2E1065]/80'
+                              : 'border-white/20 group-hover:border-[#D4AF37]'
+                          }`}
+                        >
+                          <Bookmark
+                            className={`w-5 h-5 text-[#F5D061] ${
+                              savedPostIds[currentPost.id] ? 'fill-[#F5D061]' : ''
+                            }`}
+                          />
                         </div>
                         <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.savesCount}</span>
                       </button>
 
+                      {/* Compartilhar */}
                       <button
-                        onClick={() => notify('Link copiado!', `https://mystra.app/video/${currentPost.id}`)}
-                        className="flex flex-col items-center"
+                        onClick={() => handleSharePost(currentPost)}
+                        className="flex flex-col items-center group"
+                        aria-label="Compartilhar"
                       >
-                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 group-hover:border-[#D4AF37] flex items-center justify-center transition">
                           <Share2 className="w-5 h-5 text-white" />
                         </div>
                         <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.sharesCount}</span>
@@ -1941,90 +2244,179 @@ export default function MystraPlatformPage() {
         )}
 
         {/* ===================================================================
-            TELA 9: CRIAR PUBLICAÇÃO (VÍDEO, FOTO, CONTEÚDO PAGO) (Ref. Imagem 10)
+            TELA 9: CRIAR PUBLICAÇÃO REAL ESTILO TIKTOK (UPLOAD DE VÍDEO & FOTO)
            =================================================================== */}
         {section === 'publish' && (
-          <div className="p-6 max-w-2xl mx-auto">
-            <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-3xl p-6 shadow-2xl">
-              <h2 className="text-xl font-black text-[#F5D061] mb-1">Criar Publicação na MYSTRA</h2>
-              <p className="text-xs text-[#A79EB8] mb-5">
-                Publique vídeos curtos para o feed, fotos de rituais/estudos ou aulas exclusivas pagas para seus seguidores.
-              </p>
-
-              <form onSubmit={handlePublishPost} className="space-y-4">
+          <div className="p-4 md:p-6 max-w-4xl mx-auto">
+            <div className="mystra-card border-[#D4AF37]/40 rounded-3xl p-6 shadow-2xl">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-5">
                 <div>
-                  <label className="text-xs text-[#A79EB8] block mb-1">Legenda e #Hashtags</label>
-                  <textarea
-                    rows={4}
-                    value={pubCaption}
-                    onChange={(e) => setPubCaption(e.target.value)}
-                    placeholder="Compartilhe seu ensinamento, ponto cantado, tiragem de cartas ou reflexão espiritual..."
-                    className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl p-3 text-sm text-white"
-                    required
-                  />
+                  <h2 className="font-display text-2xl font-bold mystra-gold-text">
+                    Criar Publicação — MYSTRA
+                  </h2>
+                  <p className="text-xs text-[#9E92B5] mt-0.5">
+                    Envie vídeos curtos (MP4/MOV até 16 MB) ou fotos da galeria do celular ou PC — igual ao TikTok.
+                  </p>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs text-[#A79EB8] block mb-1">Vertente / Tradição</label>
-                    <select
-                      value={pubTradition}
-                      onChange={(e) => setPubTradition(e.target.value)}
-                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
-                    >
-                      <option value="Umbanda & Candomblé">Umbanda & Candomblé</option>
-                      <option value="Quimbanda & Luciferianismo">Quimbanda & Luciferianismo</option>
-                      <option value="Bruxaria & Wicca">Bruxaria & Wicca</option>
-                      <option value="Ocultismo & Alta Magia">Ocultismo & Alta Magia</option>
-                      <option value="Cartomancia & Oráculos">Cartomancia & Oráculos</option>
-                      <option value="Universal">Universal / Espiritualismo</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-xs text-[#A79EB8] block mb-1">Localização</label>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPubMediaType('VIDEO')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
+                      pubMediaType === 'VIDEO'
+                        ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37]'
+                        : 'bg-[#160F24] text-[#C6BCD8] border-white/15'
+                    }`}
+                  >
+                    <Video className="w-4 h-4" /> Vídeo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPubMediaType('IMAGE')}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
+                      pubMediaType === 'IMAGE'
+                        ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37]'
+                        : 'bg-[#160F24] text-[#C6BCD8] border-white/15'
+                    }`}
+                  >
+                    <ImageIcon className="w-4 h-4" /> Foto
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handlePublishPost} className="grid grid-cols-1 md:grid-cols-12 gap-6">
+                {/* Coluna Esquerda: Seletor de Arquivo + Preview 9:16 */}
+                <div className="md:col-span-5 flex flex-col items-center">
+                  <label className="w-full max-w-[280px] aspect-[9/16] rounded-[28px] border-2 border-dashed border-[#D4AF37]/50 bg-[#0A0612] hover:border-[#D4AF37] overflow-hidden flex flex-col items-center justify-center cursor-pointer relative group transition">
                     <input
-                      type="text"
-                      value={pubLocation}
-                      onChange={(e) => setPubLocation(e.target.value)}
-                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                      type="file"
+                      accept={pubMediaType === 'VIDEO' ? 'video/*,image/*' : 'image/*,video/*'}
+                      onChange={handleSelectMediaFile}
+                      className="hidden"
+                    />
+                    {pubPreviewUrl ? (
+                      <>
+                        {pubMediaType === 'VIDEO' ? (
+                          <video
+                            src={pubPreviewUrl}
+                            className="w-full h-full object-cover"
+                            autoPlay
+                            loop
+                            muted
+                            playsInline
+                          />
+                        ) : (
+                          <img src={pubPreviewUrl} alt="Preview" className="w-full h-full object-cover" />
+                        )}
+                        <div className="absolute inset-x-3 bottom-3 bg-black/75 backdrop-blur-md text-[#F5D061] text-[11px] font-bold py-2 px-3 rounded-xl text-center border border-[#D4AF37]/40">
+                          Toque para trocar {pubMediaType === 'VIDEO' ? 'o vídeo' : 'a foto'}
+                        </div>
+                      </>
+                    ) : (
+                      <div className="p-6 text-center">
+                        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1A1228] border border-[#D4AF37]/50 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                          <Upload className="w-7 h-7 text-[#D4AF37]" strokeWidth={1.6} />
+                        </div>
+                        <p className="text-sm font-bold text-[#F5D061]">
+                          Selecionar {pubMediaType === 'VIDEO' ? 'Vídeo ou Foto' : 'Foto ou Vídeo'}
+                        </p>
+                        <p className="text-[11px] text-[#9E92B5] mt-2 leading-relaxed">
+                          Abre a galeria ou câmera do celular / arquivos do PC.
+                          <br />
+                          Vídeos MP4/MOV até 16 MB • Fotos JPG/PNG/WEBP
+                        </p>
+                      </div>
+                    )}
+                  </label>
+                  {pubFile && (
+                    <p className="text-[11px] text-emerald-400 mt-2 text-center truncate max-w-[260px]">
+                      Arquivo pronto: {pubFile.name} ({(pubFile.size / (1024 * 1024)).toFixed(2)} MB)
+                    </p>
+                  )}
+                </div>
+
+                {/* Coluna Direita: Legenda, Tradição, Visibilidade e Botão Postar */}
+                <div className="md:col-span-7 space-y-4">
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Legenda e #Hashtags</label>
+                    <textarea
+                      rows={4}
+                      value={pubCaption}
+                      onChange={(e) => setPubCaption(e.target.value)}
+                      placeholder="Compartilhe seu ensinamento, ponto cantado, tiragem de cartas ou reflexão espiritual..."
+                      className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+                      required
                     />
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="text-xs text-[#A79EB8] block mb-1">Quem pode ver?</label>
-                    <select
-                      value={pubVisibility}
-                      onChange={(e) => setPubVisibility(e.target.value)}
-                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
-                    >
-                      <option value="PUBLIC">Público (Feed Geral)</option>
-                      <option value="SUBSCRIBERS_ONLY">Apenas Assinantes do Clube</option>
-                      <option value="PAY_PER_VIEW">Conteúdo Exclusivo Pago (Pay-Per-View)</option>
-                    </select>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">Vertente / Tradição</label>
+                      <select
+                        value={pubTradition}
+                        onChange={(e) => setPubTradition(e.target.value)}
+                        className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                      >
+                        <option value="Umbanda & Candomblé">Umbanda &amp; Candomblé</option>
+                        <option value="Quimbanda & Luciferianismo">Quimbanda &amp; Luciferianismo</option>
+                        <option value="Bruxaria & Wicca">Bruxaria &amp; Wicca</option>
+                        <option value="Ocultismo & Alta Magia">Ocultismo &amp; Alta Magia</option>
+                        <option value="Cartomancia & Oráculos">Cartomancia &amp; Oráculos</option>
+                        <option value="Universal">Universal / Espiritualismo</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">Localização</label>
+                      <input
+                        type="text"
+                        value={pubLocation}
+                        onChange={(e) => setPubLocation(e.target.value)}
+                        className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs text-[#A79EB8] block mb-1">
-                      Preço de Desbloqueio Avulso (R$ — 0 para Gratuito)
-                    </label>
-                    <input
-                      type="number"
-                      step="0.50"
-                      min="0"
-                      value={pubPriceReais}
-                      onChange={(e) => setPubPriceReais(e.target.value)}
-                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
-                    />
-                  </div>
-                </div>
 
-                <button
-                  type="submit"
-                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-sm shadow-lg"
-                >
-                  Postar Agora no Feed MYSTRA
-                </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">Quem pode ver?</label>
+                      <select
+                        value={pubVisibility}
+                        onChange={(e) => setPubVisibility(e.target.value)}
+                        className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                      >
+                        <option value="PUBLIC">Público (Feed Geral)</option>
+                        <option value="SUBSCRIBERS_ONLY">Apenas Assinantes do Clube</option>
+                        <option value="PAY_PER_VIEW">Conteúdo Exclusivo Pago (Pay-Per-View)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">
+                        Preço Avulso (R$ — 0 para Gratuito)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.50"
+                        min="0"
+                        value={pubPriceReais}
+                        onChange={(e) => setPubPriceReais(e.target.value)}
+                        className="w-full bg-[#160F24] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={uploadingMedia}
+                    className="w-full py-3.5 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-sm shadow-lg hover:brightness-110 transition disabled:opacity-60"
+                  >
+                    {uploadingMedia
+                      ? 'Enviando mídia para a MYSTRA...'
+                      : pubMediaType === 'VIDEO'
+                      ? 'Publicar Vídeo no Feed MYSTRA'
+                      : 'Publicar Foto no Feed MYSTRA'}
+                  </button>
+                </div>
               </form>
             </div>
           </div>
@@ -3038,6 +3430,72 @@ export default function MystraPlatformPage() {
           );
         })}
       </nav>
+
+      {/* GAVETA MODAL DE COMENTÁRIOS ESTILO TIKTOK (ABRE AO CLICAR EM 💬 NO VÍDEO/FOTO) */}
+      {commentsModalPostId && (() => {
+        const modalPost = posts.find((p) => p.id === commentsModalPostId) || currentPost;
+        if (!modalPost) return null;
+        return (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
+            <div className="bg-[#100B18] border-t-2 md:border-2 border-[#D4AF37]/60 rounded-t-3xl md:rounded-3xl w-full max-w-lg p-5 shadow-2xl max-h-[82vh] flex flex-col">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-3">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#F5D061]">
+                    Comentários ({modalPost.comments?.length || modalPost.commentsCount || 0})
+                  </h3>
+                  <p className="text-[11px] text-[#9E92B5] truncate max-w-xs">
+                    @{modalPost.author?.username}
+                  </p>
+                </div>
+                <button
+                  onClick={() => setCommentsModalPostId(null)}
+                  className="p-2 rounded-xl bg-white/5 hover:bg-white/15 text-white"
+                  aria-label="Fechar comentários"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 mb-4">
+                {modalPost.comments && modalPost.comments.length > 0 ? (
+                  modalPost.comments.map((c: any) => (
+                    <div key={c.id} className="bg-[#1A1228] p-3 rounded-xl border border-white/5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#F5D061]">@{c.author?.username}</span>
+                        <span className="text-[10px] text-[#9E92B5]">{c.likesCount} curtidas</span>
+                      </div>
+                      <p className="text-xs text-[#F6F1FF] mt-1 leading-relaxed">{c.content}</p>
+                    </div>
+                  ))
+                ) : (
+                  <p className="text-xs text-[#9E92B5] text-center py-8">
+                    Nenhum comentário ainda. Seja o primeiro a comentar!
+                  </p>
+                )}
+              </div>
+
+              <div className="flex gap-2 pt-2 border-t border-white/10">
+                <input
+                  type="text"
+                  value={commentInput}
+                  onChange={(e) => setCommentInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleAddComment(modalPost.id);
+                  }}
+                  placeholder="Escreva um comentário respeitoso..."
+                  className="flex-1 bg-[#1A1228] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                />
+                <button
+                  onClick={() => handleAddComment(modalPost.id)}
+                  className="px-4 py-2.5 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs"
+                >
+                  Enviar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* MODAL GLOBAL DA LOJA DE PRESENTES VIRTUAIS (ROSA, TRIDENTE DE EXU, BODE, DRAGÃO, PORTAL...) */}
       {giftModalTarget && (

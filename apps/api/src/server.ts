@@ -25,7 +25,7 @@ export const io = new SocketIOServer(httpServer, {
 
 app.set('trust proxy', 1);
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Rate Limiting em memória para proteção de segurança (Seção 13)
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
@@ -420,6 +420,107 @@ app.patch('/api/users/profile', requireAuth, async (req: AuthenticatedRequest, r
 });
 
 // ============================================================================
+// 1.5. UPLOAD & STREAMING REAL DE FOTOS E VÍDEOS (COM SUPORTE HTTP RANGE 206)
+// ============================================================================
+app.post('/api/media/upload', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { dataBase64, mimeType, fileName } = req.body;
+    if (!dataBase64 || !mimeType) {
+      res.status(400).json({ error: 'Arquivo inválido. Selecione uma foto ou vídeo.' });
+      return;
+    }
+
+    const cleanMime = String(mimeType).toLowerCase();
+    const isImage = cleanMime.startsWith('image/');
+    const isVideo = cleanMime.startsWith('video/');
+    if (!isImage && !isVideo) {
+      res.status(400).json({ error: 'Apenas arquivos de foto (JPG, PNG, WEBP) ou vídeo (MP4, MOV, WEBM) são permitidos.' });
+      return;
+    }
+
+    // Remove prefixo data:image/...;base64, se presente
+    const pureBase64 = String(dataBase64).includes(',')
+      ? String(dataBase64).split(',')[1]
+      : String(dataBase64);
+
+    const buffer = Buffer.from(pureBase64, 'base64');
+    const maxBytes = isVideo ? 16 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (buffer.length > maxBytes) {
+      res.status(413).json({
+        error: isVideo
+          ? 'Vídeo muito grande para o plano gratuito (máximo 16 MB). Envie um vídeo curto estilo TikTok.'
+          : 'Foto muito grande (máximo 5 MB).',
+      });
+      return;
+    }
+
+    const asset = await prisma.mediaAsset.create({
+      data: {
+        uploaderId: req.user!.userId,
+        mimeType: cleanMime,
+        fileName: fileName ? String(fileName).slice(0, 120) : null,
+        sizeBytes: buffer.length,
+        data: buffer,
+      },
+      select: { id: true, mimeType: true, sizeBytes: true },
+    });
+
+    const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
+    const host = req.headers['x-forwarded-host'] || req.get('host');
+    const fullUrl = `${protocol}://${host}/api/media/${asset.id}`;
+
+    res.status(201).json({
+      id: asset.id,
+      url: fullUrl,
+      mediaType: isVideo ? 'VIDEO' : 'IMAGE',
+      mimeType: asset.mimeType,
+      sizeBytes: asset.sizeBytes,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message || 'Erro ao fazer upload da mídia.' });
+  }
+});
+
+app.get('/api/media/:id', async (req: Request, res: Response) => {
+  try {
+    const asset = await prisma.mediaAsset.findUnique({ where: { id: String(req.params.id) } });
+    if (!asset) {
+      res.status(404).json({ error: 'Mídia não encontrada.' });
+      return;
+    }
+
+    const buffer = Buffer.from(asset.data);
+    const total = buffer.length;
+    const range = req.headers.range;
+
+    res.setHeader('Content-Type', asset.mimeType);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : total - 1;
+      if (isNaN(start) || isNaN(end) || start >= total || end >= total) {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const chunk = buffer.subarray(start, end + 1);
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+      res.setHeader('Content-Length', chunk.length);
+      res.end(chunk);
+    } else {
+      res.setHeader('Content-Length', total);
+      res.end(buffer);
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ============================================================================
 // 2. REDE SOCIAL: FEED VERTICAL, VÍDEOS, CURTIDAS, COMENTÁRIOS, BUSCA, TEMPLOS
 // ============================================================================
 app.get('/api/feed', async (req: Request, res: Response) => {
@@ -496,16 +597,16 @@ app.post('/api/posts', requireAuth, async (req: AuthenticatedRequest, res: Respo
       return;
     }
 
+    const resolvedMediaType = mediaType === 'IMAGE' ? 'IMAGE' : 'VIDEO';
     const post = await prisma.post.create({
       data: {
         authorId: req.user!.userId,
         caption: String(caption).trim(),
-        mediaType: mediaType || 'VIDEO',
-        videoUrl:
-          videoUrl ||
-          'https://assets.mixkit.co/videos/preview/mixkit-candles-lit-in-a-dark-room-42874-large.mp4',
+        mediaType: resolvedMediaType,
+        videoUrl: resolvedMediaType === 'VIDEO' ? (videoUrl || null) : null,
         thumbnailUrl:
           thumbnailUrl ||
+          (resolvedMediaType === 'IMAGE' ? videoUrl : null) ||
           'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600&auto=format&fit=crop&q=80',
         traditionTag: traditionTag || 'Universal',
         hashtags: Array.isArray(hashtags) ? JSON.stringify(hashtags) : JSON.stringify(['#mystra', '#espiritualidade']),
@@ -580,6 +681,19 @@ app.post('/api/posts/:id/bookmark', requireAuth, async (req: AuthenticatedReques
       });
       res.json({ saved: true, savesCount: updated.savesCount });
     }
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/posts/:id/share', async (req: Request, res: Response) => {
+  try {
+    const postId = String(req.params.id);
+    const updated = await prisma.post.update({
+      where: { id: postId },
+      data: { sharesCount: { increment: 1 } },
+    });
+    res.json({ sharesCount: updated.sharesCount });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }

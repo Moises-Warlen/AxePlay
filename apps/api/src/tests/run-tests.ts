@@ -305,8 +305,43 @@ async function runTests() {
     assert.equal(modRes.status, 200);
     console.log('   ✅ Passou! Mensagens privadas e fluxo de moderação com justificativa validados.');
 
+    // 13. Upload Real de Foto/Vídeo e Streaming HTTP 206
+    console.log('▶ [Teste 13] Testando Upload Real de Mídia e Streaming com Range HTTP...');
+    const sampleBytes = Buffer.from('MYSTRA_TEST_MP4_STREAM_DATA_1234567890');
+    const uploadRes = await apiRequest('/api/media/upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        dataBase64: `data:video/mp4;base64,${sampleBytes.toString('base64')}`,
+        mimeType: 'video/mp4',
+        fileName: 'ritual_teste.mp4',
+      }),
+    });
+    assert.equal(uploadRes.status, 201);
+    assert.equal(uploadRes.data.mediaType, 'VIDEO');
+    assert.ok(uploadRes.data.url.includes('/api/media/'));
+
+    const streamRes = await fetch(`${BASE_URL}/api/media/${uploadRes.data.id}`, {
+      headers: { Range: 'bytes=0-5' },
+    });
+    assert.equal(streamRes.status, 206, 'Streaming de vídeo deve retornar HTTP 206 Partial Content');
+
+    const mediaPostRes = await apiRequest('/api/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        caption: 'Vídeo enviado pela galeria!',
+        mediaType: uploadRes.data.mediaType,
+        videoUrl: uploadRes.data.url,
+        traditionTag: 'Quimbanda & Luciferianismo',
+      }),
+    });
+    assert.equal(mediaPostRes.status, 201);
+    assert.equal(mediaPostRes.data.post.videoUrl, uploadRes.data.url);
+    console.log('   ✅ Passou! Upload real de mídia e streaming HTTP 206 validados.');
+
     console.log('\n====================================================================');
-    console.log('🏆 TODOS OS 12 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
+    console.log('🏆 TODOS OS 13 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
     console.log('====================================================================\n');
   } finally {
     httpServer.close();

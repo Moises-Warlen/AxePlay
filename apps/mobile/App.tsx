@@ -14,17 +14,22 @@ import {
   Platform,
   ActivityIndicator,
   RefreshControl,
+  FlatList,
+  Dimensions,
+  Share,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import * as WebBrowser from 'expo-web-browser';
 import * as AuthSession from 'expo-auth-session';
+import * as ImagePicker from 'expo-image-picker';
+import { useVideoPlayer, VideoView } from 'expo-video';
 
 WebBrowser.maybeCompleteAuthSession();
 
 /**
- * MYSTRA MOBILE v1.1 (ANDROID & iOS — REACT NATIVE + EXPO SDK 58)
- * Visual Místico Luxury (Preto Abissal #06040A, Roxo Profundo #2E1065, Dourado Imperial #D4AF37)
- * Conectado à API Unificada MYSTRA (https://mystra-api.onrender.com/api)
+ * MYSTRA MOBILE v1.2 (ANDROID & iOS — REACT NATIVE + EXPO SDK 58)
+ * Experiência TikTok completa: Feed vertical swipe (vídeos & fotos reais),
+ * upload da galeria/câmera, comentários, seguir, compartilhar, presentes e Login Google.
  */
 function normalizeApiUrl(raw?: string): string {
   const base = (raw || 'https://mystra-api.onrender.com/api').trim().replace(/\/+$/, '');
@@ -42,8 +47,72 @@ const DISPLAY_FONT = Platform.select({
 });
 
 const MYSTRA_LOGO = require('./assets/icon.png');
+const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+const FEED_ITEM_HEIGHT = Math.max(520, SCREEN_HEIGHT - 145);
 
 type TabKey = 'feed' | 'communities' | 'create' | 'live' | 'market' | 'wallet';
+
+function TikTokVideoPlayer({
+  uri,
+  poster,
+  isActive,
+  isMuted,
+}: {
+  uri: string;
+  poster?: string;
+  isActive: boolean;
+  isMuted: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const player = useVideoPlayer(uri, (p) => {
+    p.loop = true;
+    p.muted = isMuted;
+  });
+
+  useEffect(() => {
+    player.muted = isMuted;
+  }, [isMuted, player]);
+
+  useEffect(() => {
+    try {
+      if (isActive && !failed) {
+        player.play();
+      } else {
+        player.pause();
+      }
+    } catch {
+      // ignora erro de ciclo
+    }
+  }, [isActive, failed, player]);
+
+  useEffect(() => {
+    const sub = player.addListener('statusChange', (ev: any) => {
+      if (ev?.status === 'error') {
+        setFailed(true);
+      }
+    });
+    return () => sub.remove();
+  }, [player]);
+
+  if (failed || !uri) {
+    return (
+      <Image
+        source={{ uri: poster || 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=600' }}
+        style={StyleSheet.absoluteFill}
+        resizeMode="cover"
+      />
+    );
+  }
+
+  return (
+    <VideoView
+      player={player}
+      style={StyleSheet.absoluteFill}
+      contentFit="cover"
+      nativeControls={false}
+    />
+  );
+}
 
 export default function MystraMobileApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('feed');
@@ -54,6 +123,13 @@ export default function MystraMobileApp() {
 
   // Dados da plataforma
   const [posts, setPosts] = useState<any[]>([]);
+  const [activeFeedIndex, setActiveFeedIndex] = useState<number>(0);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [likedIds, setLikedIds] = useState<Record<string, boolean>>({});
+  const [followedIds, setFollowedIds] = useState<Record<string, boolean>>({});
+  const [commentsPostId, setCommentsPostId] = useState<string | null>(null);
+  const [commentText, setCommentText] = useState<string>('');
+
   const [lives, setLives] = useState<any[]>([]);
   const [gifts, setGifts] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
@@ -76,6 +152,15 @@ export default function MystraMobileApp() {
     liveStreamId?: string;
   } | null>(null);
 
+  // Publicar Vídeo ou Foto Real da Galeria
+  const [pickedMedia, setPickedMedia] = useState<{
+    uri: string;
+    type: 'VIDEO' | 'IMAGE';
+    base64?: string | null;
+    mimeType: string;
+    fileName: string;
+  } | null>(null);
+  const [uploadingPost, setUploadingPost] = useState<boolean>(false);
   const [pubCaption, setPubCaption] = useState<string>('');
   const [pubTradition, setPubTradition] = useState<string>('Umbanda & Candomblé');
   const [pixKeyInput, setPixKeyInput] = useState<string>('');
@@ -83,9 +168,9 @@ export default function MystraMobileApp() {
 
   // Google OAuth nativo via Expo AuthSession
   const redirectUri = AuthSession.makeRedirectUri({ scheme: 'mystra' });
-  const [googleRequest, googleResponse, promptGoogleAsync] = AuthSession.useAuthRequest(
+  const [, googleResponse, promptGoogleAsync] = AuthSession.useAuthRequest(
     {
-      clientId: GOOGLE_CLIENT_ID || 'configure_google_client_id',
+      clientId: GOOGLE_CLIENT_ID,
       scopes: ['openid', 'profile', 'email'],
       responseType: AuthSession.ResponseType.Token,
       redirectUri,
@@ -162,7 +247,7 @@ export default function MystraMobileApp() {
       Alert.alert(
         'Bem-vindo(a) à MYSTRA',
         data.isNewUser
-          ? `Conta Google criada! Você ganhou +100 Mystra Coins.`
+          ? 'Conta Google criada! Você ganhou +100 Mystra Coins.'
           : `Olá novamente, ${data.user.displayName}!`
       );
     } catch {
@@ -173,13 +258,6 @@ export default function MystraMobileApp() {
   }
 
   async function handlePressGoogle() {
-    if (!GOOGLE_CLIENT_ID) {
-      Alert.alert(
-        'Login com Google',
-        'Adicione seu EXPO_PUBLIC_GOOGLE_CLIENT_ID no arquivo apps/mobile/eas.json para ativar o login Google nativo neste APK.'
-      );
-      return;
-    }
     await promptGoogleAsync();
   }
 
@@ -246,7 +324,113 @@ export default function MystraMobileApp() {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     });
-    if (res.ok) loadPublicData();
+    if (res.ok) {
+      const data = await res.json();
+      setLikedIds((prev) => ({ ...prev, [postId]: Boolean(data.liked) }));
+      loadPublicData();
+    }
+  }
+
+  async function handleFollowCreator(authorId: string, authorName: string) {
+    if (!token) {
+      setAuthModalOpen(true);
+      return;
+    }
+    const res = await fetch(`${API_BASE}/users/${authorId}/follow`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setFollowedIds((prev) => ({ ...prev, [authorId]: Boolean(data.following) }));
+      Alert.alert('MYSTRA', data.following ? `Você agora segue ${authorName}` : `Deixou de seguir ${authorName}`);
+    }
+  }
+
+  async function handleAddComment() {
+    if (!token || !commentsPostId) {
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!commentText.trim()) return;
+    const res = await fetch(`${API_BASE}/posts/${commentsPostId}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ content: commentText.trim() }),
+    });
+    if (res.ok) {
+      setCommentText('');
+      loadPublicData();
+    }
+  }
+
+  async function handleSharePost(post: any) {
+    try {
+      await fetch(`${API_BASE}/posts/${post.id}/share`, { method: 'POST' });
+      await Share.share({
+        message: `${post.caption}\n\nVeja na MYSTRA: https://mystra-psi.vercel.app/?video=${post.id}`,
+      });
+      loadPublicData();
+    } catch {
+      // cancelado pelo usuário
+    }
+  }
+
+  async function handlePickMedia(mode: 'gallery' | 'camera', mediaKind: 'VIDEO' | 'IMAGE') {
+    const perm =
+      mode === 'camera'
+        ? await ImagePicker.requestCameraPermissionsAsync()
+        : await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+    if (!perm.granted) {
+      Alert.alert('Permissão necessária', 'Autorize o acesso à galeria/câmera para publicar fotos e vídeos.');
+      return;
+    }
+
+    const options: ImagePicker.ImagePickerOptions = {
+      mediaTypes: mediaKind === 'VIDEO' ? ['videos'] : ['images'],
+      allowsEditing: mediaKind === 'IMAGE',
+      quality: 0.75,
+      base64: true,
+      videoMaxDuration: 60,
+    };
+
+    const result =
+      mode === 'camera'
+        ? await ImagePicker.launchCameraAsync(options)
+        : await ImagePicker.launchImageLibraryAsync(options);
+
+    if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
+    const mimeType =
+      asset.mimeType || (mediaKind === 'VIDEO' ? 'video/mp4' : 'image/jpeg');
+
+    let base64Data = asset.base64;
+    if (!base64Data) {
+      // Lê URI local como base64 via fetch + FileReader para vídeos grandes
+      const blob = await fetch(asset.uri).then((r) => r.blob());
+      if (blob.size > 16 * 1024 * 1024) {
+        Alert.alert('Vídeo muito grande', 'Escolha um vídeo curto de até 16 MB.');
+        return;
+      }
+      base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(String(reader.result));
+        reader.onerror = reject;
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    setPickedMedia({
+      uri: asset.uri,
+      type: mediaKind,
+      base64: base64Data,
+      mimeType,
+      fileName: asset.fileName || `mystra_${Date.now()}.${mediaKind === 'VIDEO' ? 'mp4' : 'jpg'}`,
+    });
   }
 
   async function sendVirtualGift(gift: any) {
@@ -289,27 +473,62 @@ export default function MystraMobileApp() {
       setAuthModalOpen(true);
       return;
     }
-    if (!pubCaption.trim()) {
-      Alert.alert('Legenda obrigatória', 'Escreva a mensagem ou ensinamento da sua publicação.');
+    if (!pickedMedia?.base64) {
+      Alert.alert('Mídia obrigatória', 'Escolha um vídeo ou foto da sua galeria antes de publicar.');
       return;
     }
-    const res = await fetch(`${API_BASE}/posts`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        caption: pubCaption.trim(),
-        traditionTag: pubTradition,
-        visibility: 'PUBLIC',
-      }),
-    });
-    if (res.ok) {
-      setPubCaption('');
-      Alert.alert('Publicado', 'Seu conteúdo já está no feed da MYSTRA!');
-      setActiveTab('feed');
-      loadPublicData();
+    if (!pubCaption.trim()) {
+      Alert.alert('Legenda obrigatória', 'Escreva a mensagem ou #hashtags da sua publicação.');
+      return;
+    }
+
+    setUploadingPost(true);
+    try {
+      const uploadRes = await fetch(`${API_BASE}/media/upload`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          dataBase64: pickedMedia.base64,
+          mimeType: pickedMedia.mimeType,
+          fileName: pickedMedia.fileName,
+        }),
+      });
+      const uploadData = await uploadRes.json();
+      if (!uploadRes.ok) {
+        Alert.alert('Erro no upload', uploadData.error || 'Não foi possível enviar o arquivo.');
+        return;
+      }
+
+      const res = await fetch(`${API_BASE}/posts`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          caption: pubCaption.trim(),
+          mediaType: uploadData.mediaType,
+          videoUrl: uploadData.mediaType === 'VIDEO' ? uploadData.url : null,
+          thumbnailUrl: uploadData.mediaType === 'IMAGE' ? uploadData.url : undefined,
+          traditionTag: pubTradition,
+          visibility: 'PUBLIC',
+        }),
+      });
+      if (res.ok) {
+        setPubCaption('');
+        setPickedMedia(null);
+        Alert.alert('Publicado!', 'Seu vídeo/foto já está no Feed da MYSTRA!');
+        setActiveTab('feed');
+        setActiveFeedIndex(0);
+        loadPublicData();
+      }
+    } catch {
+      Alert.alert('Erro', 'Falha de conexão durante o envio.');
+    } finally {
+      setUploadingPost(false);
     }
   }
 
@@ -356,6 +575,8 @@ export default function MystraMobileApp() {
     }
   }
 
+  const activeCommentsPost = posts.find((p) => p.id === commentsPostId);
+
   return (
     <SafeAreaView style={styles.container}>
       <RNStatusBar barStyle="light-content" />
@@ -371,6 +592,18 @@ export default function MystraMobileApp() {
         </View>
 
         <View style={styles.headerRight}>
+          {activeTab === 'feed' && (
+            <TouchableOpacity
+              style={styles.muteBtn}
+              onPress={() => setIsMuted((m) => !m)}
+            >
+              <Ionicons
+                name={isMuted ? 'volume-mute-outline' : 'volume-high-outline'}
+                size={18}
+                color="#F5D061"
+              />
+            </TouchableOpacity>
+          )}
           {currentUser ? (
             <TouchableOpacity style={styles.coinPill} onPress={() => setActiveTab('wallet')}>
               <Ionicons name="sparkles-outline" size={14} color="#F5D061" />
@@ -393,6 +626,129 @@ export default function MystraMobileApp() {
           <ActivityIndicator color="#D4AF37" size="large" style={{ marginTop: 18 }} />
           <Text style={styles.loaderHint}>Conectando ao servidor místico...</Text>
         </View>
+      ) : activeTab === 'feed' ? (
+        /* FEED VERTICAL TELA CHEIA ESTILO TIKTOK (SWIPE VERTICAL REAL + VÍDEOS & FOTOS) */
+        <FlatList
+          data={posts}
+          keyExtractor={(item) => item.id}
+          pagingEnabled
+          showsVerticalScrollIndicator={false}
+          snapToAlignment="start"
+          decelerationRate="fast"
+          onMomentumScrollEnd={(e) => {
+            const idx = Math.round(e.nativeEvent.contentOffset.y / FEED_ITEM_HEIGHT);
+            setActiveFeedIndex(idx);
+          }}
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true);
+            loadPublicData();
+          }}
+          renderItem={({ item: post, index }) => (
+            <View style={[styles.tikTokSlide, { height: FEED_ITEM_HEIGHT }]}>
+              {post.mediaType === 'IMAGE' || !post.videoUrl ? (
+                <Image
+                  source={{ uri: post.thumbnailUrl || post.videoUrl }}
+                  style={StyleSheet.absoluteFill}
+                  resizeMode="cover"
+                />
+              ) : (
+                <TikTokVideoPlayer
+                  uri={post.videoUrl}
+                  poster={post.thumbnailUrl}
+                  isActive={activeTab === 'feed' && index === activeFeedIndex}
+                  isMuted={isMuted}
+                />
+              )}
+
+              {/* Gradiente escuro nas bordas para leitura perfeita */}
+              <View style={styles.topOverlayBar}>
+                <View style={styles.forYouPill}>
+                  <Text style={styles.forYouText}>Para Você</Text>
+                </View>
+                <View style={styles.traditionPill}>
+                  <Ionicons name="moon-outline" size={11} color="#F5D061" />
+                  <Text style={styles.traditionBadgeText}>{post.traditionTag}</Text>
+                </View>
+              </View>
+
+              {/* Coluna Direita de Ações estilo TikTok */}
+              <View style={styles.rightActionRail}>
+                <TouchableOpacity
+                  style={styles.avatarFollowWrap}
+                  onPress={() => handleFollowCreator(post.author.id, post.author.displayName)}
+                >
+                  <Image
+                    source={{
+                      uri:
+                        post.author?.avatarUrl ||
+                        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100',
+                    }}
+                    style={styles.railAvatar}
+                  />
+                  <View
+                    style={[
+                      styles.followBadgePlus,
+                      followedIds[post.author.id] && { backgroundColor: '#10B981' },
+                    ]}
+                  >
+                    <Ionicons
+                      name={followedIds[post.author.id] ? 'checkmark' : 'add'}
+                      size={13}
+                      color="#FFF"
+                    />
+                  </View>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.railBtn} onPress={() => handleLikePost(post.id)}>
+                  <Ionicons
+                    name={likedIds[post.id] ? 'heart' : 'heart-outline'}
+                    size={30}
+                    color={likedIds[post.id] ? '#F43F5E' : '#FFFFFF'}
+                  />
+                  <Text style={styles.railCount}>{post.likesCount}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.railBtn} onPress={() => setCommentsPostId(post.id)}>
+                  <Ionicons name="chatbubble-ellipses-outline" size={28} color="#FFFFFF" />
+                  <Text style={styles.railCount}>{post.commentsCount}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.railBtn}
+                  onPress={() =>
+                    setSelectedGiftTarget({
+                      receiverId: post.author.id,
+                      receiverName: post.author.displayName,
+                      postId: post.id,
+                    })
+                  }
+                >
+                  <View style={styles.railGiftCircle}>
+                    <Ionicons name="gift" size={22} color="#06040A" />
+                  </View>
+                  <Text style={[styles.railCount, { color: '#F5D061' }]}>{post.giftsTotalCoins}</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.railBtn} onPress={() => handleSharePost(post)}>
+                  <Ionicons name="arrow-redo-outline" size={27} color="#FFFFFF" />
+                  <Text style={styles.railCount}>{post.sharesCount || 0}</Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Legenda Inferior */}
+              <View style={styles.bottomCaptionOverlay}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                  <Text style={styles.overlayAuthor}>@{post.author?.username}</Text>
+                  {post.author?.isVerified && <Ionicons name="checkmark-circle" size={14} color="#D4AF37" />}
+                </View>
+                <Text style={styles.overlayCaption} numberOfLines={3}>
+                  {post.caption}
+                </Text>
+              </View>
+            </View>
+          )}
+        />
       ) : (
         <ScrollView
           style={styles.content}
@@ -409,74 +765,6 @@ export default function MystraMobileApp() {
             />
           }
         >
-          {/* ABA 1: FEED DE VÍDEOS */}
-          {activeTab === 'feed' && (
-            <View>
-              <Text style={styles.sectionTitle}>Para Você</Text>
-              {posts.map((post) => (
-                <View key={post.id} style={styles.feedCard}>
-                  <View style={styles.mediaWrapper}>
-                    <Image source={{ uri: post.thumbnailUrl }} style={styles.feedImage} />
-                    <View style={styles.traditionPill}>
-                      <Ionicons name="moon-outline" size={11} color="#F5D061" />
-                      <Text style={styles.traditionBadgeText}>{post.traditionTag}</Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.feedBody}>
-                    <View style={styles.authorRow}>
-                      <Image
-                        source={{
-                          uri:
-                            post.author?.avatarUrl ||
-                            'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100',
-                        }}
-                        style={styles.avatarSmall}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                          <Text style={styles.authorName}>@{post.author?.username}</Text>
-                          {post.author?.isVerified && (
-                            <Ionicons name="checkmark-circle" size={14} color="#D4AF37" />
-                          )}
-                        </View>
-                        <Text style={styles.locationText}>{post.locationName || 'Brasil'}</Text>
-                      </View>
-                    </View>
-
-                    <Text style={styles.captionText}>{post.caption}</Text>
-
-                    <View style={styles.actionsRow}>
-                      <TouchableOpacity style={styles.iconStatBtn} onPress={() => handleLikePost(post.id)}>
-                        <Ionicons name="heart-outline" size={19} color="#F43F5E" />
-                        <Text style={styles.actionStat}>{post.likesCount}</Text>
-                      </TouchableOpacity>
-
-                      <View style={styles.iconStatBtn}>
-                        <Ionicons name="chatbubble-outline" size={18} color="#C6BCD8" />
-                        <Text style={styles.actionStat}>{post.commentsCount}</Text>
-                      </View>
-
-                      <TouchableOpacity
-                        style={styles.giftButton}
-                        onPress={() =>
-                          setSelectedGiftTarget({
-                            receiverId: post.author.id,
-                            receiverName: post.author.displayName,
-                            postId: post.id,
-                          })
-                        }
-                      >
-                        <Ionicons name="gift-outline" size={15} color="#F5D061" />
-                        <Text style={styles.giftButtonText}>Presentear ({post.giftsTotalCoins})</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </View>
-                </View>
-              ))}
-            </View>
-          )}
-
           {/* ABA 2: MYSTRA LIVE */}
           {activeTab === 'live' && (
             <View>
@@ -538,11 +826,60 @@ export default function MystraMobileApp() {
             </View>
           )}
 
-          {/* ABA 4: PUBLICAR CONTEÚDO */}
+          {/* ABA 4: PUBLICAR VÍDEO OU FOTO REAL (GALERIA OU CÂMERA) */}
           {activeTab === 'create' && (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>Nova Publicação</Text>
-              <Text style={styles.sectionSub}>Compartilhe ensinamentos, rituais ou reflexões</Text>
+              <Text style={styles.sectionTitle}>Criar Publicação</Text>
+              <Text style={styles.sectionSub}>Escolha um vídeo ou foto da galeria ou grave na hora</Text>
+
+              <View style={styles.pickerRow}>
+                <TouchableOpacity
+                  style={styles.pickerBtn}
+                  onPress={() => handlePickMedia('gallery', 'VIDEO')}
+                >
+                  <Ionicons name="videocam-outline" size={20} color="#F5D061" />
+                  <Text style={styles.pickerBtnText}>Vídeo da Galeria</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.pickerBtn}
+                  onPress={() => handlePickMedia('gallery', 'IMAGE')}
+                >
+                  <Ionicons name="image-outline" size={20} color="#F5D061" />
+                  <Text style={styles.pickerBtnText}>Foto da Galeria</Text>
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.pickerRow, { marginTop: 8 }]}>
+                <TouchableOpacity
+                  style={styles.pickerBtn}
+                  onPress={() => handlePickMedia('camera', 'VIDEO')}
+                >
+                  <Ionicons name="camera-outline" size={18} color="#C6BCD8" />
+                  <Text style={styles.pickerBtnText}>Gravar Vídeo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.pickerBtn}
+                  onPress={() => handlePickMedia('camera', 'IMAGE')}
+                >
+                  <Ionicons name="aperture-outline" size={18} color="#C6BCD8" />
+                  <Text style={styles.pickerBtnText}>Tirar Foto</Text>
+                </TouchableOpacity>
+              </View>
+
+              {pickedMedia && (
+                <View style={styles.previewBox}>
+                  {pickedMedia.type === 'IMAGE' ? (
+                    <Image source={{ uri: pickedMedia.uri }} style={styles.previewImg} resizeMode="cover" />
+                  ) : (
+                    <View style={styles.videoReadyTag}>
+                      <Ionicons name="checkmark-circle" size={22} color="#34D399" />
+                      <Text style={{ color: '#34D399', fontWeight: '700', fontSize: 13 }}>
+                        Vídeo pronto: {pickedMedia.fileName}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
 
               <Text style={styles.inputLabel}>Legenda e #Hashtags</Text>
               <TextInput
@@ -552,7 +889,7 @@ export default function MystraMobileApp() {
                 placeholderTextColor="#7A6E94"
                 multiline
                 numberOfLines={4}
-                style={[styles.input, { height: 110, textAlignVertical: 'top' }]}
+                style={[styles.input, { height: 100, textAlignVertical: 'top' }]}
               />
 
               <Text style={styles.inputLabel}>Tradição / Vertente</Text>
@@ -564,9 +901,15 @@ export default function MystraMobileApp() {
                 style={styles.input}
               />
 
-              <TouchableOpacity style={[styles.goldPrimaryBtn, { marginTop: 16 }]} onPress={handlePublish}>
+              <TouchableOpacity
+                style={[styles.goldPrimaryBtn, { marginTop: 16 }]}
+                onPress={handlePublish}
+                disabled={uploadingPost}
+              >
                 <Ionicons name="send-outline" size={16} color="#06040A" />
-                <Text style={styles.goldPrimaryBtnText}>Publicar no Feed MYSTRA</Text>
+                <Text style={styles.goldPrimaryBtnText}>
+                  {uploadingPost ? 'Enviando para MYSTRA...' : 'Publicar no Feed MYSTRA'}
+                </Text>
               </TouchableOpacity>
             </View>
           )}
@@ -705,6 +1048,50 @@ export default function MystraMobileApp() {
           )}
         </ScrollView>
       )}
+
+      {/* MODAL GAVETA DE COMENTÁRIOS ESTILO TIKTOK */}
+      <Modal visible={Boolean(commentsPostId)} transparent animationType="slide">
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>
+                Comentários ({activeCommentsPost?.comments?.length || 0})
+              </Text>
+              <TouchableOpacity onPress={() => setCommentsPostId(null)}>
+                <Ionicons name="close-outline" size={26} color="#C6BCD8" />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={{ maxHeight: 300 }}>
+              {activeCommentsPost?.comments?.length ? (
+                activeCommentsPost.comments.map((c: any) => (
+                  <View key={c.id} style={styles.commentItem}>
+                    <Text style={styles.commentAuthor}>@{c.author?.username}</Text>
+                    <Text style={styles.commentBody}>{c.content}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text style={{ color: '#8C7FA6', textAlign: 'center', paddingVertical: 20 }}>
+                  Seja o primeiro a comentar!
+                </Text>
+              )}
+            </ScrollView>
+
+            <View style={styles.commentInputRow}>
+              <TextInput
+                value={commentText}
+                onChangeText={setCommentText}
+                placeholder="Escreva um comentário..."
+                placeholderTextColor="#7A6E94"
+                style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              />
+              <TouchableOpacity style={styles.sendCommentBtn} onPress={handleAddComment}>
+                <Ionicons name="send" size={18} color="#06040A" />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* MODAL DE LOGIN / CADASTRO / CONTINUAR COM GOOGLE */}
       <Modal visible={authModalOpen} transparent animationType="slide">
@@ -883,22 +1270,29 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderBottomWidth: 1,
     borderBottomColor: 'rgba(212, 175, 55, 0.22)',
     backgroundColor: '#0C0814',
   },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brandIcon: { width: 38, height: 38, borderRadius: 11, borderWidth: 1, borderColor: '#D4AF37' },
+  brandIcon: { width: 36, height: 36, borderRadius: 10, borderWidth: 1, borderColor: '#D4AF37' },
   logoText: {
     color: '#F5D061',
-    fontSize: 19,
+    fontSize: 18,
     fontFamily: DISPLAY_FONT,
     fontWeight: '700',
     letterSpacing: 4,
   },
   logoSub: { color: '#8C7FA6', fontSize: 9, letterSpacing: 2.2, marginTop: 1 },
-  headerRight: { flexDirection: 'row', alignItems: 'center' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  muteBtn: {
+    padding: 7,
+    borderRadius: 16,
+    backgroundColor: '#1A1228',
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.35)',
+  },
   coinPill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -932,30 +1326,31 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   loaderHint: { color: '#8C7FA6', fontSize: 12, marginTop: 10 },
-  content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
-  sectionTitle: {
-    color: '#F5D061',
-    fontSize: 22,
-    fontFamily: DISPLAY_FONT,
-    fontWeight: '700',
-    letterSpacing: 1.2,
-    marginBottom: 4,
-  },
-  sectionSub: { color: '#8C7FA6', fontSize: 12, marginBottom: 14 },
-  feedCard: {
-    backgroundColor: '#100B18',
-    borderRadius: 20,
+  tikTokSlide: {
+    width: '100%',
+    backgroundColor: '#06040A',
+    position: 'relative',
     overflow: 'hidden',
-    marginBottom: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.24)',
   },
-  mediaWrapper: { position: 'relative' },
-  feedImage: { width: '100%', height: 340 },
-  traditionPill: {
+  topOverlayBar: {
     position: 'absolute',
-    top: 12,
-    right: 12,
+    top: 14,
+    left: 14,
+    right: 14,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  forYouPill: {
+    backgroundColor: 'rgba(6,4,10,0.65)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.15)',
+  },
+  forYouText: { color: '#F5D061', fontSize: 12, fontWeight: '700' },
+  traditionPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
@@ -967,35 +1362,85 @@ const styles = StyleSheet.create({
     borderRadius: 20,
   },
   traditionBadgeText: { color: '#F5D061', fontSize: 11, fontWeight: '600' },
-  feedBody: { padding: 14 },
-  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  avatarSmall: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderColor: '#D4AF37' },
-  authorName: { color: '#F6F1FF', fontSize: 14, fontWeight: '700' },
-  locationText: { color: '#8C7FA6', fontSize: 11 },
-  captionText: { color: '#D7CEE8', fontSize: 13.5, lineHeight: 20 },
-  actionsRow: {
-    flexDirection: 'row',
+  rightActionRail: {
+    position: 'absolute',
+    right: 12,
+    bottom: 24,
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: 'rgba(255,255,255,0.06)',
+    gap: 16,
   },
-  iconStatBtn: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  actionStat: { color: '#F6F1FF', fontSize: 13, fontWeight: '600' },
-  giftButton: {
-    flexDirection: 'row',
+  avatarFollowWrap: { alignItems: 'center', marginBottom: 4 },
+  railAvatar: { width: 46, height: 46, borderRadius: 23, borderWidth: 2, borderColor: '#D4AF37' },
+  followBadgePlus: {
+    marginTop: -10,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#E11D48',
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#231144',
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 14,
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#06040A',
+  },
+  railBtn: { alignItems: 'center' },
+  railCount: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', marginTop: 2 },
+  railGiftCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: '#D4AF37',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#F5D061',
+  },
+  bottomCaptionOverlay: {
+    position: 'absolute',
+    left: 14,
+    right: 84,
+    bottom: 22,
+    backgroundColor: 'rgba(6, 4, 10, 0.72)',
+    padding: 12,
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: 'rgba(212,175,55,0.65)',
+    borderColor: 'rgba(212,175,55,0.2)',
   },
-  giftButtonText: { color: '#F5D061', fontWeight: '700', fontSize: 12 },
+  overlayAuthor: { color: '#F5D061', fontWeight: '700', fontSize: 14 },
+  overlayCaption: { color: '#F6F1FF', fontSize: 13, marginTop: 4, lineHeight: 18 },
+  content: { flex: 1, paddingHorizontal: 14, paddingTop: 14 },
+  sectionTitle: {
+    color: '#F5D061',
+    fontSize: 22,
+    fontFamily: DISPLAY_FONT,
+    fontWeight: '700',
+    letterSpacing: 1.2,
+    marginBottom: 4,
+  },
+  sectionSub: { color: '#8C7FA6', fontSize: 12, marginBottom: 14 },
+  authorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  pickerRow: { flexDirection: 'row', gap: 10 },
+  pickerBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: '#1A1228',
+    borderWidth: 1,
+    borderColor: 'rgba(212,175,55,0.35)',
+    borderRadius: 14,
+    paddingVertical: 12,
+  },
+  pickerBtnText: { color: '#F6F1FF', fontSize: 12, fontWeight: '700' },
+  previewBox: { marginTop: 12, borderRadius: 16, overflow: 'hidden', borderWidth: 1, borderColor: '#D4AF37' },
+  previewImg: { width: '100%', height: 220 },
+  videoReadyTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 14,
+    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+  },
   card: {
     backgroundColor: '#100B18',
     padding: 16,
@@ -1118,6 +1563,20 @@ const styles = StyleSheet.create({
     fontFamily: DISPLAY_FONT,
     fontWeight: '700',
     letterSpacing: 2,
+  },
+  commentItem: {
+    backgroundColor: '#1A1228',
+    padding: 12,
+    borderRadius: 12,
+    marginBottom: 8,
+  },
+  commentAuthor: { color: '#F5D061', fontSize: 12, fontWeight: '700' },
+  commentBody: { color: '#F6F1FF', fontSize: 13, marginTop: 3 },
+  commentInputRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  sendCommentBtn: {
+    backgroundColor: '#D4AF37',
+    padding: 12,
+    borderRadius: 12,
   },
   googleBtn: {
     flexDirection: 'row',
