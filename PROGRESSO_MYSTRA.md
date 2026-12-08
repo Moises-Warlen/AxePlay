@@ -5,7 +5,11 @@
 ---
 
 ## 📌 STATUS ATUAL DO PROJETO
-- **Etapa Atual:** ✅ **TODAS AS 6 ETAPAS PRINCIPAIS IMPLEMENTADAS, INTEGRADAS E TESTADAS COM SUCESSO!**
+- **Etapa Atual:** ✅ **PLATAFORMA EM PRODUÇÃO NA NUVEM (FREE TIER) — PRONTA PARA GERAR O APK!**
+- **URLs de Produção Ativas:**
+  - **Repositório GitHub:** `https://github.com/Moises-Warlen/AxePlay`
+  - **Backend API + WebSockets (Render):** `https://mystra-api.onrender.com` (Banco PostgreSQL Neon conectado e 14 presentes ativos)
+  - **Web App + Painel Admin (Vercel):** Projeto `mystra` (Team `dk-28`)
 - **Status dos Builds:**
   - `@mystra/database` (Prisma ORM + Banco de Dados Unificado + Seed): ✅ `OK`
   - `@mystra/api` (Backend Unificado REST + WebSockets + Motor Financeiro Dinâmico): ✅ `tsc --noEmit` (0 erros)

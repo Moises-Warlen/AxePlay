@@ -15,10 +15,10 @@ import {
 
 /**
  * MYSTRA MOBILE (ANDROID & iOS — REACT NATIVE + EXPO)
- * Conecta-se exatamente ao mesmo Backend e Banco de Dados Unificado (http://localhost:4000/api)
+ * Conecta-se exatamente ao mesmo Backend e Banco de Dados Unificado (https://mystra-api.onrender.com/api)
  * da versão Web, compartilhando Contas, Carteiras, Presentes Virtuais, Feed, Lives e Marketplace.
  */
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api';
+const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'https://mystra-api.onrender.com/api';
 
 export default function MystraMobileApp() {
   const [activeTab, setActiveTab] = useState<'feed' | 'communities' | 'create' | 'live' | 'market' | 'wallet'>('feed');
@@ -67,7 +67,7 @@ export default function MystraMobileApp() {
         setCurrentUser(data.user);
       }
     } catch (e) {
-      Alert.alert('Erro de conexão', 'Verifique se o servidor MYSTRA API está rodando na porta 4000.');
+      Alert.alert('Erro de conexão', 'Aguarde alguns segundos e tente novamente (servidor MYSTRA acordando).');
     }
   }
 
@@ -86,6 +86,9 @@ export default function MystraMobileApp() {
     });
     const data = await res.json();
     if (res.ok) {
+      if (data.updatedSenderWallet && currentUser) {
+        setCurrentUser({ ...currentUser, wallet: data.updatedSenderWallet });
+      }
       Alert.alert(
         'Presente Místico Enviado! ✨',
         `Criador recebeu R$ ${(data.commissionCalc.creatorNetAmountCents / 100).toFixed(2)} líquidos e a MYSTRA registrou R$ ${(data.commissionCalc.platformCommissionCents / 100).toFixed(2)} de comissão.`
