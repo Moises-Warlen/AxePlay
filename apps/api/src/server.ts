@@ -1503,6 +1503,7 @@ app.get(
         wallets,
         auditLogs,
         adCampaigns,
+        usersList,
       ] = await Promise.all([
         prisma.user.count(),
         prisma.user.count({ where: { isCreator: true } }),
@@ -1523,6 +1524,38 @@ app.get(
           take: 30,
         }),
         prisma.adCampaign.findMany({ orderBy: { createdAt: 'desc' } }),
+        prisma.user.findMany({
+          select: {
+            id: true,
+            email: true,
+            username: true,
+            displayName: true,
+            avatarUrl: true,
+            tradition: true,
+            city: true,
+            state: true,
+            role: true,
+            status: true,
+            isCreator: true,
+            isVerified: true,
+            kycStatus: true,
+            isDemoData: true,
+            createdAt: true,
+            wallet: {
+              select: {
+                coinBalance: true,
+                availableBalanceCents: true,
+                pendingBalanceCents: true,
+                totalEarnedCents: true,
+              },
+            },
+            _count: {
+              select: { posts: true, followers: true },
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 200,
+        }),
       ]);
 
       const postsAgg = await prisma.post.aggregate({ _sum: { viewsCount: true } });
@@ -1575,7 +1608,59 @@ app.get(
         moderationReports: openReports,
         auditLogs,
         adCampaigns,
+        users: usersList,
       });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+// Gerenciar Usuário (Suspender/Reativar ou Aprovar Verificação/Monetização)
+app.patch(
+  '/api/admin/users/:id/manage',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const targetId = String(req.params.id);
+      const { status, isVerified, kycStatus } = req.body;
+      const existing = await prisma.user.findUnique({ where: { id: targetId } });
+      if (!existing) {
+        res.status(404).json({ error: 'Usuário não encontrado.' });
+        return;
+      }
+
+      const updated = await prisma.user.update({
+        where: { id: targetId },
+        data: {
+          status: status ?? existing.status,
+          isVerified: isVerified !== undefined ? Boolean(isVerified) : existing.isVerified,
+          kycStatus: kycStatus ?? existing.kycStatus,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user!.userId,
+          actorRole: req.user!.role,
+          action: 'ADMIN_MANAGE_USER',
+          entityType: 'User',
+          entityId: updated.id,
+          oldValue: JSON.stringify({
+            status: existing.status,
+            isVerified: existing.isVerified,
+            kycStatus: existing.kycStatus,
+          }),
+          newValue: JSON.stringify({
+            status: updated.status,
+            isVerified: updated.isVerified,
+            kycStatus: updated.kycStatus,
+          }),
+        },
+      });
+
+      res.json({ user: updated });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

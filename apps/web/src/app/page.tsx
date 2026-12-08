@@ -115,7 +115,8 @@ export default function MystraPlatformPage() {
 
   // Painel Administrativo Master
   const [adminData, setAdminData] = useState<any>(null);
-  const [adminTab, setAdminTab] = useState<'overview' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
+  const [adminTab, setAdminTab] = useState<'overview' | 'users' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
+  const [adminUserSearch, setAdminUserSearch] = useState<string>('');
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [editingPercent, setEditingPercent] = useState<string>('25');
   const [editingFixedReais, setEditingFixedReais] = useState<string>('0');
@@ -137,6 +138,11 @@ export default function MystraPlatformPage() {
   }
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const sec = params.get('section') as MainSection | null;
+      if (sec) setSection(sec);
+    }
     bootstrapSessionAndData();
   }, []);
 
@@ -2196,6 +2202,7 @@ export default function MystraPlatformPage() {
                 <div className="flex flex-wrap gap-2">
                   {[
                     { id: 'overview', label: '📊 Dashboard Geral' },
+                    { id: 'users', label: `👥 Usuários (${adminData.users?.length || adminData.kpis.totalUsers})` },
                     { id: 'commissions', label: '⚙️ Configurar Comissões (Dinâmico)' },
                     { id: 'payouts', label: '💸 Saques Pix & Repasses' },
                     { id: 'moderation', label: '🛡️ Denúncias & Moderação' },
@@ -2334,6 +2341,170 @@ export default function MystraPlatformPage() {
                           </tbody>
                         </table>
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE GESTÃO DE USUÁRIOS E CRIADORES CADASTRADOS */}
+                {adminTab === 'users' && (
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-4">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-lg font-black text-[#F5D061]">
+                          👥 Usuários e Criadores Cadastrados na MYSTRA ({adminData.users?.length || 0})
+                        </h3>
+                        <p className="text-xs text-[#A79EB8]">
+                          Visualize todos os cadastros em tempo real, verifique contas, aprove monetização (KYC) ou suspenda contas suspeitas.
+                        </p>
+                      </div>
+                      <input
+                        type="text"
+                        value={adminUserSearch}
+                        onChange={(e) => setAdminUserSearch(e.target.value)}
+                        placeholder="Filtrar por nome, @usuário, e-mail ou tradição..."
+                        className="w-full md:w-80 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2 text-xs text-white"
+                      />
+                    </div>
+
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead>
+                          <tr className="border-b border-white/10 text-[#A79EB8]">
+                            <th className="py-2.5">Usuário</th>
+                            <th className="py-2.5">E-mail / Tradição</th>
+                            <th className="py-2.5">Papel & Status</th>
+                            <th className="py-2.5">Carteira (Moedas / Pix)</th>
+                            <th className="py-2.5">Ações Rápidas</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/5">
+                          {(adminData.users || [])
+                            .filter((u: any) => {
+                              const q = adminUserSearch.trim().toLowerCase();
+                              if (!q) return true;
+                              return (
+                                u.displayName?.toLowerCase().includes(q) ||
+                                u.username?.toLowerCase().includes(q) ||
+                                u.email?.toLowerCase().includes(q) ||
+                                u.tradition?.toLowerCase().includes(q)
+                              );
+                            })
+                            .map((u: any) => (
+                              <tr key={u.id}>
+                                <td className="py-3 pr-3">
+                                  <div className="flex items-center gap-2.5">
+                                    <img
+                                      src={
+                                        u.avatarUrl ||
+                                        'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=100'
+                                      }
+                                      alt={u.displayName}
+                                      className="w-9 h-9 rounded-full object-cover border border-[#D4AF37]/50"
+                                    />
+                                    <div>
+                                      <p className="font-bold text-white flex items-center gap-1">
+                                        {u.displayName}
+                                        {u.isVerified && <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37]" />}
+                                      </p>
+                                      <p className="text-[11px] text-[#A79EB8]">
+                                        @{u.username} • {u._count?.posts || 0} vídeos • {u._count?.followers || 0} seg.
+                                      </p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-3 pr-3">
+                                  <p className="text-white">{u.email}</p>
+                                  <p className="text-[11px] text-[#F5D061]">{u.tradition || 'Universal'}</p>
+                                </td>
+                                <td className="py-3 pr-3">
+                                  <span className="px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061] font-bold text-[10px]">
+                                    {u.role}
+                                  </span>{' '}
+                                  <span
+                                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                      u.status === 'ACTIVE'
+                                        ? 'bg-emerald-950 text-emerald-400'
+                                        : 'bg-rose-950 text-rose-400'
+                                    }`}
+                                  >
+                                    {u.status}
+                                  </span>
+                                  <p className="text-[10px] text-[#A79EB8] mt-1">
+                                    KYC: {u.kycStatus} {u.isDemoData ? '• [DEMO]' : '• Conta Real'}
+                                  </p>
+                                </td>
+                                <td className="py-3 pr-3">
+                                  <p className="text-[#F5D061] font-bold">🪙 {u.wallet?.coinBalance || 0} coins</p>
+                                  <p className="text-emerald-400 text-[11px]">
+                                    Disp.: R$ {((u.wallet?.availableBalanceCents || 0) / 100).toFixed(2)}
+                                  </p>
+                                </td>
+                                <td className="py-3">
+                                  {u.role !== 'OWNER' && (
+                                    <div className="flex flex-wrap gap-1.5">
+                                      <button
+                                        onClick={async () => {
+                                          if (!token) return;
+                                          const res = await fetch(`${API_URL}/admin/users/${u.id}/manage`, {
+                                            method: 'PATCH',
+                                            headers: {
+                                              'Content-Type': 'application/json',
+                                              Authorization: `Bearer ${token}`,
+                                            },
+                                            body: JSON.stringify({
+                                              isVerified: !u.isVerified,
+                                              kycStatus: !u.isVerified ? 'APPROVED' : u.kycStatus,
+                                            }),
+                                          });
+                                          if (res.ok) {
+                                            notify(
+                                              !u.isVerified
+                                                ? `Selo e Monetização aprovados para @${u.username}!`
+                                                : `Selo removido de @${u.username}.`
+                                            );
+                                            refreshAllData();
+                                          }
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] text-black font-bold text-[10px]"
+                                      >
+                                        {u.isVerified ? 'Remover Selo' : '✓ Aprovar Selo'}
+                                      </button>
+                                      <button
+                                        onClick={async () => {
+                                          if (!token) return;
+                                          const nextStatus = u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE';
+                                          const res = await fetch(`${API_URL}/admin/users/${u.id}/manage`, {
+                                            method: 'PATCH',
+                                            headers: {
+                                              'Content-Type': 'application/json',
+                                              Authorization: `Bearer ${token}`,
+                                            },
+                                            body: JSON.stringify({ status: nextStatus }),
+                                          });
+                                          if (res.ok) {
+                                            notify(
+                                              nextStatus === 'SUSPENDED'
+                                                ? `Conta @${u.username} suspensa.`
+                                                : `Conta @${u.username} reativada!`
+                                            );
+                                            refreshAllData();
+                                          }
+                                        }}
+                                        className={`px-2.5 py-1.5 rounded-lg font-bold text-[10px] ${
+                                          u.status === 'ACTIVE'
+                                            ? 'bg-rose-600 text-white'
+                                            : 'bg-emerald-500 text-black'
+                                        }`}
+                                      >
+                                        {u.status === 'ACTIVE' ? 'Suspender' : 'Reativar'}
+                                      </button>
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            ))}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
                 )}
