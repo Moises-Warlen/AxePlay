@@ -46,11 +46,25 @@ import {
   Moon,
 } from 'lucide-react';
 
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL ||
-  (typeof window !== 'undefined' && window.location.hostname === 'localhost'
-    ? 'http://localhost:4000/api'
-    : 'https://mystra-api.onrender.com/api');
+function normalizeApiUrl(raw?: string): string {
+  const fallback =
+    typeof window !== 'undefined' && window.location.hostname === 'localhost'
+      ? 'http://localhost:4000/api'
+      : 'https://mystra-api.onrender.com/api';
+  const base = (raw || fallback).trim().replace(/\/+$/, '');
+  return base.endsWith('/api') ? base : `${base}/api`;
+}
+
+async function safeJson(res: Response): Promise<any> {
+  const text = await res.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return { error: `Servidor respondeu com status ${res.status}. Tente novamente em instantes.` };
+  }
+}
+
+const API_URL = normalizeApiUrl(process.env.NEXT_PUBLIC_API_URL);
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || '';
 
 declare global {
@@ -109,6 +123,7 @@ export default function MystraPlatformPage() {
   // Filtros e dados da API
   const [selectedTradition, setSelectedTradition] = useState<string>('Todas');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [apiStatus, setApiStatus] = useState<'connecting' | 'online' | 'error'>('connecting');
   const [posts, setPosts] = useState<any[]>([]);
   const [activePostIndex, setActivePostIndex] = useState<number>(0);
   const [lives, setLives] = useState<any[]>([]);
@@ -212,16 +227,21 @@ export default function MystraPlatformPage() {
       if (query) feedParams.set('search', query);
 
       const [feedR, livesR, giftsR, commR, centersR, eventsR, prodR, servR] = await Promise.all([
-        fetch(`${API_URL}/feed?${feedParams.toString()}`).then((r) => r.json()),
-        fetch(`${API_URL}/lives`).then((r) => r.json()),
-        fetch(`${API_URL}/gifts`).then((r) => r.json()),
-        fetch(`${API_URL}/communities`).then((r) => r.json()),
-        fetch(`${API_URL}/spiritual-centers`).then((r) => r.json()),
-        fetch(`${API_URL}/events`).then((r) => r.json()),
-        fetch(`${API_URL}/marketplace/products`).then((r) => r.json()),
-        fetch(`${API_URL}/services`).then((r) => r.json()),
+        fetch(`${API_URL}/feed?${feedParams.toString()}`).then(safeJson),
+        fetch(`${API_URL}/lives`).then(safeJson),
+        fetch(`${API_URL}/gifts`).then(safeJson),
+        fetch(`${API_URL}/communities`).then(safeJson),
+        fetch(`${API_URL}/spiritual-centers`).then(safeJson),
+        fetch(`${API_URL}/events`).then(safeJson),
+        fetch(`${API_URL}/marketplace/products`).then(safeJson),
+        fetch(`${API_URL}/services`).then(safeJson),
       ]);
 
+      if (feedR.error && !feedR.posts) {
+        setApiStatus('error');
+        return;
+      }
+      setApiStatus('online');
       setPosts(feedR.posts || []);
       const liveList = livesR.lives || [];
       setLives(liveList);
@@ -376,9 +396,9 @@ export default function MystraPlatformPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ identifier: authIdentifier, password: authPassword }),
         });
-        const data = await res.json();
+        const data = await safeJson(res);
         if (!res.ok) {
-          notify('Falha na autenticação', data.error, 'error');
+          notify('Falha na autenticação', data.error || 'Verifique suas credenciais.', 'error');
           return;
         }
         persistSession(data.token, data.user);
@@ -398,9 +418,9 @@ export default function MystraPlatformPage() {
             isCreator: authIsCreator,
           }),
         });
-        const data = await res.json();
+        const data = await safeJson(res);
         if (!res.ok) {
-          notify('Erro no cadastro', data.error, 'error');
+          notify('Erro no cadastro', data.error || 'Não foi possível criar sua conta.', 'error');
           return;
         }
         persistSession(data.token, data.user);
@@ -413,7 +433,7 @@ export default function MystraPlatformPage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: authIdentifier, newPassword: authPassword }),
         });
-        const data = await res.json();
+        const data = await safeJson(res);
         if (!res.ok) {
           notify('Erro na recuperação', data.error, 'error');
           return;
@@ -731,8 +751,8 @@ export default function MystraPlatformPage() {
       )}
 
       {/* SIDEBAR ESQUERDA (DESKTOP/TABLET) — DESIGN MÍSTICO LUXURY MYSTRA */}
-      <aside className="w-full md:w-72 bg-[#0C0814]/95 backdrop-blur-xl border-b md:border-b-0 md:border-r border-[#D4AF37]/20 flex flex-col justify-between shrink-0">
-        <div>
+      <aside className="w-full md:w-72 md:h-screen md:sticky md:top-0 bg-[#0C0814]/95 backdrop-blur-xl border-b md:border-b-0 md:border-r border-[#D4AF37]/20 flex flex-col justify-between shrink-0">
+        <div className="flex-1 min-h-0 flex flex-col">
           {/* Logotipo Oficial MYSTRA com Emblema Dourado */}
           <div className="p-5 border-b border-[#D4AF37]/20 flex items-center justify-between">
             <button onClick={() => setSection('splash')} className="flex items-center gap-3.5 text-left group">
@@ -828,7 +848,7 @@ export default function MystraPlatformPage() {
           </div>
 
           {/* Menu de Navegação Principal — Ícones Minimalistas Dourados */}
-          <nav className="p-3 space-y-1 overflow-x-auto md:overflow-visible flex md:block gap-1">
+          <nav className="p-3 space-y-1 overflow-x-auto md:overflow-y-auto md:flex-1 flex md:block gap-1">
             {[
               { id: 'feed', label: 'Feed de Vídeos', icon: Play },
               { id: 'lives', label: 'MYSTRA LIVE', icon: Radio, badge: `${lives.length} AO VIVO` },
@@ -880,12 +900,25 @@ export default function MystraPlatformPage() {
         </div>
 
         {/* Rodapé da Sidebar */}
-        <div className="hidden md:block p-4 border-t border-[#D4AF37]/15 text-[11px] text-[#8C7FA6]">
+        <div className="hidden md:block p-4 border-t border-[#D4AF37]/15 text-[11px] text-[#8C7FA6] shrink-0">
           <div className="flex items-center justify-between">
             <span>Ecossistema MYSTRA</span>
-            <span className="text-emerald-400 font-semibold flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Online
-            </span>
+            {apiStatus === 'online' ? (
+              <span className="text-emerald-400 font-semibold flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Online
+              </span>
+            ) : apiStatus === 'connecting' ? (
+              <span className="text-[#F5D061] font-semibold flex items-center gap-1.5">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#F5D061] animate-pulse" /> Conectando...
+              </span>
+            ) : (
+              <button
+                onClick={() => refreshPublicData()}
+                className="text-rose-400 font-semibold underline"
+              >
+                Reconectar
+              </button>
+            )}
           </div>
           <p className="mt-1 text-[10px] text-[#8C7FA6]/75">
             Web • Android • iOS Unificados
@@ -1079,8 +1112,8 @@ export default function MystraPlatformPage() {
         {section === 'feed' && (
           <div className="p-4 md:p-6 max-w-6xl mx-auto">
             {/* Barra Superior de Busca e Filtro Universal de Tradições */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
-              <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-5">
+              <div className="flex items-center gap-2 overflow-x-auto lg:flex-wrap pb-2 lg:pb-0 min-w-0 flex-1">
                 {traditionsList.map((trad) => (
                   <button
                     key={trad}
@@ -1372,6 +1405,22 @@ export default function MystraPlatformPage() {
                     </div>
                   </div>
                 </div>
+              </div>
+            ) : apiStatus === 'error' ? (
+              <div className="mystra-card rounded-3xl p-10 text-center max-w-md mx-auto my-12">
+                <p className="font-display text-lg text-[#F5D061] font-bold">Servidor MYSTRA acordando...</p>
+                <p className="text-xs text-[#9E92B5] mt-2 mb-5">
+                  Não foi possível carregar o feed neste instante. Clique abaixo para tentar novamente.
+                </p>
+                <button
+                  onClick={() => {
+                    setApiStatus('connecting');
+                    refreshPublicData();
+                  }}
+                  className="px-5 py-2.5 rounded-xl mystra-gold-gradient text-[#06040A] font-bold text-xs"
+                >
+                  Tentar Novamente
+                </button>
               </div>
             ) : (
               <div className="text-center py-20 text-[#A79EB8]">Carregando feed místico...</div>
@@ -1762,23 +1811,23 @@ export default function MystraPlatformPage() {
               <div className="flex gap-2">
                 <button
                   onClick={() => setMarketSubTab('products')}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
                     marketSubTab === 'products'
-                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
-                      : 'bg-[#110D1A] text-white border-white/15'
+                      ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37]'
+                      : 'bg-[#100B18] text-white border-white/15'
                   }`}
                 >
-                  🛍️ Produtos, Livros & Cursos ({products.length})
+                  <ShoppingBag className="w-3.5 h-3.5" strokeWidth={1.7} /> Produtos, Livros &amp; Cursos ({products.length})
                 </button>
                 <button
                   onClick={() => setMarketSubTab('consultations')}
-                  className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition ${
                     marketSubTab === 'consultations'
-                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
-                      : 'bg-[#110D1A] text-white border-white/15'
+                      ? 'mystra-gold-gradient text-[#06040A] border-[#D4AF37]'
+                      : 'bg-[#100B18] text-white border-white/15'
                   }`}
                 >
-                  🔮 Consultas, Tarot & Búzios ({services.length})
+                  <Moon className="w-3.5 h-3.5" strokeWidth={1.7} /> Consultas, Tarot &amp; Búzios ({services.length})
                 </button>
               </div>
             </div>

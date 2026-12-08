@@ -26,7 +26,11 @@ WebBrowser.maybeCompleteAuthSession();
  * Visual Místico Luxury (Preto Abissal #06040A, Roxo Profundo #2E1065, Dourado Imperial #D4AF37)
  * Conectado à API Unificada MYSTRA (https://mystra-api.onrender.com/api)
  */
-const API_BASE = process.env.EXPO_PUBLIC_API_URL || 'https://mystra-api.onrender.com/api';
+function normalizeApiUrl(raw?: string): string {
+  const base = (raw || 'https://mystra-api.onrender.com/api').trim().replace(/\/+$/, '');
+  return base.endsWith('/api') ? base : `${base}/api`;
+}
+const API_BASE = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL);
 const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
 
 const DISPLAY_FONT = Platform.select({
