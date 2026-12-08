@@ -1,0 +1,659 @@
+# PROMPT MESTRE — DESENVOLVIMENTO COMPLETO DA MYSTRA
+
+## 1. IDENTIDADE DO PROJETO
+
+Desenvolva uma plataforma social chamada **MYSTRA**, uma rede social dedicada ao universo espiritual, religioso, místico, esotérico e ocultista.
+
+A MYSTRA será uma plataforma inspirada na experiência de navegação do TikTok, combinada com funcionalidades de redes sociais, transmissões ao vivo, comunidades, mensagens, eventos e marketplace.
+
+O público poderá incluir praticantes e interessados em:
+
+- Umbanda;
+- Quimbanda e Kimbanda;
+- Candomblé;
+- Luciferianismo;
+- Satanismo;
+- Bruxaria;
+- Wicca;
+- Ocultismo;
+- Esoterismo;
+- Espiritualismo;
+- Cartomancia e oráculos;
+- Outras tradições religiosas e espirituais.
+
+A plataforma deve ser universal, sem favorecer, discriminar ou privilegiar nenhuma vertente.
+
+**Objetivo principal:** criar uma rede social profissional, escalável e comercialmente sustentável, onde usuários possam consumir conteúdo, criadores possam ganhar dinheiro e a MYSTRA possa gerar receitas através de todas as atividades comerciais realizadas dentro da plataforma.
+
+## 2. PLATAFORMAS OBRIGATÓRIAS
+
+Desenvolver três versões integradas:
+
+1. Aplicativo Android.
+2. Aplicativo iOS.
+3. Versão web responsiva para computadores, tablets e celulares.
+
+Todas devem compartilhar o mesmo backend, banco de dados, sistema de autenticação, sistema financeiro e infraestrutura.
+
+Não desenvolver três sistemas independentes.
+
+## 3. IDENTIDADE VISUAL
+
+Utilizar a imagem de referência fornecida como base visual e estrutural.
+
+Características:
+
+- Fundo predominantemente preto.
+- Roxo escuro e dourado como cores de identidade.
+- Elementos místicos e símbolos visuais elegantes.
+- Aparência premium.
+- Navegação moderna e intuitiva.
+- Ícones minimalistas.
+- Animações suaves.
+- Interface profissional.
+
+A marca deve ser chamada MYSTRA.
+
+Criar logotipo, ícone de aplicativo, identidade visual, splash screen e sistema de componentes.
+
+Não copiar a marca AxéPlay da referência. Utilizar somente a estrutura visual como inspiração.
+
+## 4. TIPOS DE CONTAS
+
+### Conta pública gratuita
+
+Qualquer pessoa poderá:
+
+- Criar perfil.
+- Assistir vídeos.
+- Seguir usuários.
+- Curtir publicações.
+- Comentar.
+- Compartilhar.
+- Participar de comunidades.
+- Assistir lives.
+- Participar de eventos.
+- Enviar presentes virtuais.
+- Comprar produtos e conteúdos.
+
+### Conta de criador de conteúdo
+
+Deverá permitir:
+
+- Publicar vídeos e fotos.
+- Realizar transmissões ao vivo.
+- Receber presentes virtuais.
+- Criar conteúdos exclusivos.
+- Criar assinaturas para seguidores.
+- Comercializar livros e produtos.
+- Vender cursos.
+- Divulgar serviços permitidos.
+- Organizar eventos.
+- Receber patrocínios.
+- Acompanhar faturamento.
+- Consultar saldo e solicitar saques.
+- Acompanhar relatórios de desempenho.
+
+A conta de criador deve ser gratuita para começar, sem mensalidade obrigatória e sem cobrança para publicar ou realizar lives.
+
+A monetização poderá exigir verificação de identidade e critérios antifraude.
+
+## 5. FUNCIONALIDADES DA REDE SOCIAL
+
+Desenvolver:
+
+1. Feed vertical de vídeos curtos.
+2. Reprodução automática.
+3. Curtidas.
+4. Comentários e respostas.
+5. Compartilhamento.
+6. Seguidores e seguindo.
+7. Perfis personalizados.
+8. Busca de pessoas e conteúdos.
+9. Hashtags.
+10. Sistema de recomendações.
+11. Favoritos.
+12. Histórico de vídeos.
+13. Publicação de fotos e vídeos.
+14. Notificações.
+15. Mensagens privadas.
+16. Bloqueios e denúncias.
+17. Comunidades.
+18. Páginas de templos, terreiros e organizações.
+19. Eventos.
+20. Lives.
+21. Conteúdos exclusivos.
+22. Painel de criadores.
+
+O algoritmo deverá recomendar conteúdos considerando interesses, interações e preferências do usuário, respeitando as configurações de privacidade e os controles de recomendação.
+
+## 6. SISTEMA DE LIVES
+
+Criar um sistema profissional de transmissões ao vivo.
+
+Funcionalidades:
+
+- Transmissão de vídeo e áudio.
+- Chat em tempo real.
+- Moderação.
+- Convidados na live.
+- Lives com múltiplos participantes.
+- Seguidores assistindo simultaneamente.
+- Presentes virtuais animados.
+- Ranking de criadores.
+- Histórico de transmissões.
+- Notificações de início de live.
+- Monetização.
+- Painel de desempenho.
+
+Criar uma seção chamada MYSTRA LIVE para encontrar transmissões em andamento.
+
+## 7. SISTEMA DE PRESENTES VIRTUAIS
+
+Implementar uma loja de presentes virtuais.
+
+Exemplos:
+
+- Rosa.
+- Estrela.
+- Lua.
+- Coroa.
+- Portal místico.
+- Cristal.
+- Dragão.
+- Símbolos especiais.
+
+Os usuários poderão comprar moedas virtuais e enviar presentes aos criadores.
+
+O sistema deverá:
+
+- Registrar cada compra.
+- Registrar cada presente enviado.
+- Calcular o valor correspondente ao criador.
+- Calcular a receita da MYSTRA.
+- Registrar eventuais taxas externas.
+- Atualizar a carteira.
+- Gerar extratos.
+- Impedir duplicidade de transações.
+- Detectar fraudes.
+
+## 8. MONETIZAÇÃO — PRIORIDADE MÁXIMA
+
+Este é um dos módulos mais importantes de todo o projeto.
+
+A MYSTRA deve ser construída para ganhar dinheiro em todas as modalidades de monetização que possam ser oferecidas legalmente dentro da plataforma.
+
+**Não limitar a receita da MYSTRA somente às lives ou aos presentes virtuais.**
+
+Criar um sistema financeiro flexível, com diferentes modalidades de cobrança.
+
+### Fontes de receita obrigatórias
+
+**A. Lives**
+- Presentes virtuais.
+- Recursos especiais pagos.
+- Eventos ao vivo com ingresso.
+- Transmissões exclusivas.
+- Participações especiais pagas.
+
+**B. Vídeos e conteúdos**
+- Conteúdos exclusivos.
+- Publicações pagas.
+- Assinaturas de conteúdo.
+- Monetização de vídeos elegíveis.
+- Séries e materiais digitais.
+
+**C. Marketplace**
+- Livros.
+- Baralhos de cartas.
+- Cartas de búzios.
+- Produtos esotéricos.
+- Artesanatos.
+- Materiais de estudo.
+- Produtos digitais.
+- Cursos.
+- Workshops.
+- Serviços permitidos.
+
+**D. Serviços**
+- Consultorias.
+- Leituras de cartas.
+- Consultas espirituais.
+- Atendimentos permitidos.
+- Sessões individuais.
+- Agendamentos.
+
+**E. Publicidade**
+- Anúncios no feed.
+- Vídeos patrocinados.
+- Publicidade de empresas.
+- Campanhas de marcas.
+- Publicações patrocinadas.
+- Espaços publicitários.
+- Divulgação comercial de criadores.
+
+**F. Patrocínios**
+- Patrocínio de criadores.
+- Parcerias comerciais.
+- Campanhas de marcas.
+- Contratos intermediados pela MYSTRA.
+
+**G. Outras oportunidades**
+- Programas de afiliados.
+- Comissões por vendas.
+- Eventos presenciais.
+- Ingressos digitais.
+- Clubes de assinatura.
+- Conteúdo premium.
+- Outras funcionalidades comerciais futuras.
+
+Criar uma arquitetura que permita adicionar novas modalidades de monetização sem reconstruir o sistema financeiro.
+
+## 9. REGRA FINANCEIRA CENTRALIZADA
+
+Toda transação comercial realizada dentro da MYSTRA deverá ser processada ou registrada através do sistema financeiro da plataforma.
+
+Fluxo:
+
+1. O cliente realiza uma compra.
+2. O pagamento é processado por um provedor integrado.
+3. A transação é registrada.
+4. O sistema calcula as taxas aplicáveis.
+5. O sistema calcula a comissão da MYSTRA.
+6. O valor devido ao criador ou vendedor é registrado.
+7. O saldo fica sujeito à confirmação, aos prazos de segurança e às regras de estorno.
+8. O criador solicita o saque.
+9. O sistema processa o repasse.
+
+A MYSTRA deverá ter controle administrativo e financeiro completo.
+
+**IMPORTANTE:**
+
+Não fixar a comissão definitiva em 16%.
+
+Criar um painel administrativo onde o proprietário possa configurar individualmente:
+
+- Comissão sobre presentes.
+- Comissão sobre lives.
+- Comissão sobre assinaturas.
+- Comissão sobre conteúdos exclusivos.
+- Comissão sobre vendas de livros.
+- Comissão sobre produtos.
+- Comissão sobre cursos.
+- Comissão sobre consultas.
+- Comissão sobre eventos.
+- Comissão sobre patrocínios intermediados.
+- Comissão sobre outras modalidades.
+
+Permitir configurar valores percentuais ou taxas fixas, quando aplicável.
+
+A comissão deverá ser calculada automaticamente.
+
+O sistema deverá permitir diferentes regras por modalidade, vendedor, campanha ou categoria, sem alterar o código-fonte.
+
+### Controle de dinheiro
+
+Implementar:
+
+- Carteira de cada criador.
+- Carteira de cada vendedor.
+- Saldo pendente.
+- Saldo disponível.
+- Histórico de entradas.
+- Histórico de saídas.
+- Comissões da plataforma.
+- Solicitações de saque.
+- Pagamentos via Pix.
+- Extratos.
+- Conciliação financeira.
+- Reembolsos.
+- Estornos.
+- Controle antifraude.
+- Relatórios de receitas.
+- Relatórios de despesas.
+- Relatórios de lucro.
+
+A plataforma deve utilizar um provedor de pagamentos habilitado para operações de marketplace, divisão de recebíveis e repasses.
+
+Não manter valores de terceiros em conta bancária comum sem estrutura jurídica e financeira adequada. Implementar a custódia e liquidação conforme as regras do provedor, legislação aplicável e contratos.
+
+A MYSTRA deve ter controle sobre os cálculos, registros, comissões e solicitações de pagamento, sem confundir valores pertencentes aos criadores com receita própria.
+
+## 10. MARKETPLACE
+
+Criar uma área comercial dentro da MYSTRA.
+
+Cada vendedor terá:
+
+- Perfil comercial.
+- Catálogo de produtos.
+- Fotos.
+- Descrições.
+- Preços.
+- Estoque.
+- Pedidos.
+- Histórico de vendas.
+- Avaliações.
+- Relatório financeiro.
+
+Permitir produtos físicos e digitais.
+
+Criar categorias específicas para livros, oráculos, cartas, artesanato, materiais de estudo, cursos e serviços permitidos.
+
+Implementar acompanhamento de pedidos e integração com meios de entrega quando aplicável.
+
+## 11. PAINEL ADMINISTRATIVO
+
+Desenvolver um painel administrativo profissional, acessível somente a usuários autorizados.
+
+O proprietário deverá conseguir administrar toda a MYSTRA.
+
+### Dashboard
+
+Mostrar:
+
+- Total de usuários.
+- Total de criadores.
+- Usuários ativos.
+- Novos cadastros.
+- Vídeos publicados.
+- Visualizações.
+- Lives realizadas.
+- Audiência simultânea.
+- Vendas.
+- Faturamento.
+- Receitas da plataforma.
+- Valores devidos aos criadores.
+- Saques pendentes.
+- Crescimento mensal.
+
+### Administração
+
+Permitir:
+
+- Gerenciar usuários.
+- Gerenciar criadores.
+- Aprovar monetização.
+- Gerenciar vídeos.
+- Gerenciar lives.
+- Moderar comunidades.
+- Gerenciar marketplace.
+- Administrar eventos.
+- Administrar denúncias.
+- Suspender contas.
+- Bloquear transações suspeitas.
+- Configurar comissões.
+- Gerenciar pagamentos.
+- Consultar relatórios.
+- Gerenciar publicidade.
+- Gerenciar notificações.
+- Administrar regras da plataforma.
+
+Criar níveis de acesso para proprietário, administrador, financeiro, suporte e moderadores.
+
+Registrar todas as operações administrativas em logs de auditoria.
+
+## 12. DOCUMENTOS E REGRAS DE USO
+
+Criar documentação completa, em português brasileiro, com linguagem clara e juridicamente revisável.
+
+Documentos obrigatórios:
+
+1. Termos de Uso.
+2. Política de Privacidade.
+3. Política de Cookies.
+4. Diretrizes da Comunidade.
+5. Política de Conteúdo.
+6. Política de Monetização.
+7. Política de Pagamentos e Repasses.
+8. Política de Marketplace.
+9. Política de Publicidade e Patrocínios.
+10. Política de Denúncias e Moderação.
+11. Política de Proteção de Menores.
+12. Política de Reembolsos e Cancelamentos.
+13. Regras para Criadores de Conteúdo.
+14. Regras para Vendedores.
+
+### Regras da comunidade
+
+A MYSTRA deve respeitar todas as tradições religiosas e espirituais.
+
+Proibir:
+
+- Discriminação religiosa.
+- Ameaças.
+- Assédio.
+- Golpes.
+- Fraudes.
+- Exploração de pessoas vulneráveis.
+- Conteúdo ilegal.
+- Abuso e exploração sexual.
+- Exposição de dados pessoais.
+- Conteúdo que coloque menores em risco.
+
+Permitir debates, ensinamentos, opiniões, práticas culturais e conteúdos espirituais lícitos, respeitando os direitos das pessoas.
+
+Não censurar uma vertente simplesmente por ser minoritária, controversa ou diferente.
+
+Criar sistema de denúncias, análise humana, moderação, justificativa de decisões e possibilidade de recurso.
+
+### Proteção legal
+
+Considerar:
+
+- LGPD.
+- Marco Civil da Internet.
+- Código de Defesa do Consumidor.
+- Estatuto da Criança e do Adolescente.
+- Legislação tributária brasileira.
+- Regras de pagamentos e marketplace.
+- Regras das lojas Apple e Google.
+
+Os documentos deverão ser revisados por profissionais jurídicos antes do lançamento.
+
+## 13. SEGURANÇA E PROTEÇÃO DE DADOS
+
+A segurança deve fazer parte da arquitetura desde o início.
+
+Implementar:
+
+- Autenticação segura.
+- Criptografia em trânsito e em repouso.
+- Controle de acesso.
+- Proteção contra SQL Injection.
+- Proteção contra XSS.
+- Proteção CSRF quando aplicável.
+- Rate limiting.
+- Validação de entradas.
+- Proteção contra roubo de sessão.
+- Controle de permissões.
+- Logs de auditoria.
+- Backup automatizado.
+- Recuperação de desastres.
+- Proteção contra fraudes financeiras.
+- Monitoramento de atividades suspeitas.
+
+Não expor chaves privadas, senhas, tokens ou credenciais no frontend.
+
+Nunca confiar nos valores financeiros calculados pelo navegador ou aplicativo. Todos os cálculos financeiros devem ser validados no backend.
+
+Implementar idempotência em pagamentos, webhooks assinados e reconciliação de transações.
+
+## 14. ARQUITETURA TÉCNICA
+
+Projetar uma arquitetura moderna, escalável e preparada para crescimento.
+
+Preferência por:
+
+- PostgreSQL.
+- Prisma ORM.
+- Backend organizado por módulos.
+- API segura.
+- Aplicativos multiplataforma.
+- Armazenamento de mídia em infraestrutura apropriada.
+- CDN para distribuição de vídeos.
+- Infraestrutura de streaming para lives.
+- Sistema de notificações.
+- Sistema de filas para processamento.
+- Monitoramento e logs.
+
+Avaliar React Native com Expo para Android e iOS, Next.js para web e painel administrativo, mantendo uma API e um backend compartilhados.
+
+Não tratar armazenamento e transmissão de vídeos como simples upload de arquivos. Projetar processamento, compressão, transcodificação, distribuição e escalabilidade.
+
+## 15. EXPERIÊNCIA DO USUÁRIO
+
+A experiência deverá ser rápida, intuitiva e semelhante à navegação de grandes redes sociais.
+
+O feed deverá carregar vídeos continuamente.
+
+A interface deve ser adaptada para telas pequenas e grandes.
+
+Não criar telas decorativas sem funcionamento.
+
+Cada botão deve executar sua função real.
+
+Não utilizar dados falsos como se fossem transações ou usuários reais.
+
+Durante o desenvolvimento, utilizar dados de demonstração claramente identificados.
+
+## 16. DESEMPENHO E ESCALABILIDADE
+
+Preparar a infraestrutura para crescimento progressivo.
+
+Considerar:
+
+- Muitos usuários simultâneos.
+- Grande quantidade de vídeos.
+- Transmissões ao vivo.
+- Mensagens em tempo real.
+- Notificações.
+- Processamento de pagamentos.
+- Armazenamento de mídia.
+- Crescimento do marketplace.
+
+Criar monitoramento de custos de infraestrutura, armazenamento, streaming, processamento e serviços externos.
+
+## 17. ETAPAS DE DESENVOLVIMENTO
+
+Executar o projeto em etapas organizadas.
+
+**ETAPA 1 — Planejamento**
+
+- Arquitetura.
+- Modelagem de dados.
+- Identidade visual.
+- Fluxos de navegação.
+- Segurança.
+- Documentação.
+- Planejamento financeiro.
+
+**ETAPA 2 — Rede social**
+
+- Cadastro.
+- Login.
+- Perfis.
+- Feed.
+- Vídeos.
+- Comentários.
+- Seguidores.
+- Busca.
+- Comunidades.
+
+**ETAPA 3 — Comunicação**
+
+- Mensagens.
+- Notificações.
+- Eventos.
+- Lives.
+
+**ETAPA 4 — Monetização**
+
+- Presentes.
+- Moedas.
+- Carteiras.
+- Marketplace.
+- Assinaturas.
+- Conteúdos pagos.
+- Publicidade.
+- Comissões.
+- Repasses.
+
+**ETAPA 5 — Administração**
+
+- Painel completo.
+- Gestão financeira.
+- Moderação.
+- Relatórios.
+- Auditoria.
+
+**ETAPA 6 — Aplicativos e lançamento**
+
+- Android.
+- iOS.
+- Web.
+- Testes.
+- Publicação.
+- Monitoramento.
+
+## 18. TESTES OBRIGATÓRIOS
+
+Antes de considerar qualquer etapa concluída:
+
+- Testar cadastro e login.
+- Testar recuperação de senha.
+- Testar publicação.
+- Testar reprodução de vídeos.
+- Testar lives.
+- Testar comentários.
+- Testar mensagens.
+- Testar pagamentos.
+- Testar presentes.
+- Testar comissões.
+- Testar saques.
+- Testar estornos.
+- Testar permissões.
+- Testar segurança.
+- Testar responsividade.
+- Testar em Android, iOS e web.
+
+Criar testes automatizados para operações financeiras, autenticação e permissões.
+
+Não marcar funcionalidades como concluídas se forem apenas protótipos visuais.
+
+## 19. RESULTADO ESPERADO
+
+Entregar uma plataforma real, funcional e profissional.
+
+A MYSTRA deverá ser:
+
+- Uma rede social completa.
+- Uma plataforma de vídeos.
+- Uma plataforma de lives.
+- Uma rede de comunidades.
+- Um marketplace.
+- Um ambiente de monetização de criadores.
+- Uma plataforma de publicidade.
+- Um ecossistema comercial.
+
+O proprietário deverá ter controle administrativo, financeiro e operacional da plataforma.
+
+Os criadores deverão ter ferramentas para produzir conteúdo, conquistar público, vender produtos, receber presentes, oferecer serviços e monetizar suas atividades.
+
+O público deverá conseguir utilizar a rede social gratuitamente.
+
+### INSTRUÇÃO FINAL
+
+Não simplificar o projeto para uma página demonstrativa.
+
+Não entregar apenas um protótipo.
+
+Não deixar funcionalidades importantes simuladas.
+
+Construir uma arquitetura que permita evoluir o projeto sem precisar refazer tudo.
+
+Antes de programar, apresentar o planejamento técnico, os módulos, os custos estimados, as dependências externas e os riscos.
+
+Depois, executar o desenvolvimento por etapas, documentando o que foi implementado e testando cada módulo.
+
+**A MYSTRA deve nascer preparada para ser uma grande rede social do universo místico, espiritual e ocultista, com um modelo de negócio no qual a plataforma participe das receitas geradas pelas atividades comerciais dos criadores realizadas dentro dela.**

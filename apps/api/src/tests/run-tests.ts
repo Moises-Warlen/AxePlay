@@ -1,0 +1,320 @@
+import assert from 'node:assert/strict';
+import { httpServer } from '../server';
+import { prisma } from '@mystra/database';
+
+const TEST_PORT = 4099;
+const BASE_URL = `http://127.0.0.1:${TEST_PORT}`;
+
+async function apiRequest(path: string, options: RequestInit = {}) {
+  const res = await fetch(`${BASE_URL}${path}`, {
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {}),
+    },
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function runTests() {
+  console.log('\n====================================================================');
+  console.log('🧪 INICIANDO BATERIA DE TESTES AUTOMATIZADOS OBRIGATÓRIOS — MYSTRA');
+  console.log('====================================================================\n');
+
+  await new Promise<void>((resolve) => httpServer.listen(TEST_PORT, resolve));
+
+  try {
+    // 1. Healthcheck
+    console.log('▶ [Teste 01] Verificando conexão com Banco de Dados e Catálogo de Presentes...');
+    const health = await apiRequest('/api/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.data.platform, 'MYSTRA');
+    assert.ok(health.data.giftsCount >= 14, 'Deve conter os 14+ presentes (Rosa, Tridente de Exu, Bode, Dragão, etc.)');
+    console.log('   ✅ Passou! Catálogo de presentes ativos:', health.data.giftsCount);
+
+    // 2. Cadastro de nova conta
+    console.log('▶ [Teste 02] Testando Cadastro de Usuário e criação automática de Carteira...');
+    const uniqueSuffix = Date.now().toString().slice(-6);
+    const registerRes = await apiRequest('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `teste_${uniqueSuffix}@mystra.app`,
+        username: `iniciado_${uniqueSuffix}`,
+        password: 'Password@123',
+        displayName: 'Iniciado Teste Automatizado',
+        tradition: 'Quimbanda & Ocultismo',
+        isCreator: false,
+      }),
+    });
+    assert.equal(registerRes.status, 201);
+    assert.ok(registerRes.data.token, 'Token JWT deve ser emitido');
+    assert.equal(registerRes.data.user.wallet.coinBalance, 100, 'Bônus inicial de 100 moedas');
+    const userToken = registerRes.data.token;
+    const newUserId = registerRes.data.user.id;
+    console.log('   ✅ Passou! Conta criada com carteira vinculada.');
+
+    // 3. Login e Autenticação (Conta de Proprietário & Criador)
+    console.log('▶ [Teste 03] Testando Login do Proprietário (OWNER) e Criador...');
+    const ownerLogin = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: 'admin@mystra.app',
+        password: 'Mystra@2026',
+      }),
+    });
+    assert.equal(ownerLogin.status, 200);
+    assert.equal(ownerLogin.data.user.role, 'OWNER');
+    const ownerToken = ownerLogin.data.token;
+
+    const creatorLogin = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: 'quimbanda@mystra.app',
+        password: 'Mystra@2026',
+      }),
+    });
+    assert.equal(creatorLogin.status, 200);
+    const creatorId = creatorLogin.data.user.id;
+    const creatorToken = creatorLogin.data.token;
+    console.log('   ✅ Passou! Tokens de OWNER e CREATOR validados.');
+
+    // 4. Recuperação de Senha
+    console.log('▶ [Teste 04] Testando Recuperação de Senha...');
+    const recoverRes = await apiRequest('/api/auth/recover-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: `teste_${uniqueSuffix}@mystra.app`,
+      }),
+    });
+    assert.equal(recoverRes.status, 200);
+    assert.ok(recoverRes.data.resetToken, 'Token de recuperação gerado');
+    console.log('   ✅ Passou! Recuperação de senha operacional.');
+
+    // 5. Publicação de Vídeo, Feed, Curtidas e Comentários
+    console.log('▶ [Teste 05] Testando Publicação de Vídeo, Reprodução no Feed, Curtidas e Comentários...');
+    const postRes = await apiRequest('/api/posts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        caption: 'Firmeza na Encruzilhada e Estudos Herméticos #quimbanda #mystra',
+        traditionTag: 'Quimbanda & Luciferianismo',
+        visibility: 'PUBLIC',
+      }),
+    });
+    assert.equal(postRes.status, 201);
+    const postId = postRes.data.post.id;
+
+    const likeRes = await apiRequest(`/api/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(likeRes.status, 200);
+    assert.equal(likeRes.data.liked, true);
+
+    const commentRes = await apiRequest(`/api/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ content: 'Laroyê! Excelente ensinamento!' }),
+    });
+    assert.equal(commentRes.status, 201);
+    console.log('   ✅ Passou! Vídeo publicado, curtido e comentado.');
+
+    // 6. Lives (MYSTRA LIVE) e Chat em Tempo Real
+    console.log('▶ [Teste 06] Testando abertura de Live (MYSTRA LIVE) e Chat Ao Vivo...');
+    const liveRes = await apiRequest('/api/lives', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        title: 'Live de Estudos: Tridente de Exu e Simbologia Oculta',
+        tradition: 'Quimbanda & Ocultismo',
+      }),
+    });
+    assert.equal(liveRes.status, 201);
+    const liveId = liveRes.data.live.id;
+
+    const liveChatRes = await apiRequest(`/api/lives/${liveId}/chat`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({ message: 'Salve a força dos Guardiões na MYSTRA LIVE!' }),
+    });
+    assert.equal(liveChatRes.status, 201);
+    console.log('   ✅ Passou! Live criada e chat em tempo real funcionando.');
+
+    // 7. Compra de Moedas, Envio de Presentes Virtuais (Tridente de Exu & Bode) e Idempotência
+    console.log('▶ [Teste 07] Testando Compra de Moedas, Presentes (Tridente de Exu 🔱 e Bode 🐐) e Idempotência...');
+    const buyCoinsRes = await apiRequest('/api/wallet/buy-coins', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        coinsAmount: 1000,
+        paymentMethod: 'PIX',
+        idempotencyKey: `idem_coins_${uniqueSuffix}`,
+      }),
+    });
+    assert.equal(buyCoinsRes.status, 201);
+    assert.equal(buyCoinsRes.data.wallet.coinBalance, 1100);
+
+    // Envia Tridente de Exu (150 moedas = R$ 15,00 = 1500 centavos)
+    const giftIdemKey = `idem_gift_tridente_${uniqueSuffix}`;
+    const sendGiftRes = await apiRequest('/api/gifts/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        giftCode: 'tridente_exu',
+        receiverId: creatorId,
+        liveStreamId: liveId,
+        quantity: 1,
+        idempotencyKey: giftIdemKey,
+      }),
+    });
+    assert.equal(sendGiftRes.status, 201);
+    assert.equal(sendGiftRes.data.giftTx.totalCoinsSpent, 150);
+    assert.equal(sendGiftRes.data.finTx.grossAmountCents, 1500);
+    // Verifica que a comissão (30% inicial) foi dividida corretamente: R$ 4,50 MYSTRA / R$ 10,50 Criador
+    assert.equal(sendGiftRes.data.finTx.platformCommissionCents, 450);
+    assert.equal(sendGiftRes.data.finTx.creatorNetAmountCents, 1050);
+
+    // Testa proteção contra duplicidade de transação (Idempotência)
+    const duplicateGiftRes = await apiRequest('/api/gifts/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        giftCode: 'tridente_exu',
+        receiverId: creatorId,
+        liveStreamId: liveId,
+        quantity: 1,
+        idempotencyKey: giftIdemKey,
+      }),
+    });
+    assert.equal(duplicateGiftRes.status, 409, 'Deve bloquear transação duplicada com HTTP 409');
+    console.log('   ✅ Passou! Presente calculou comissão exata e bloqueou duplicidade.');
+
+    // 8. Configuração Dinâmica de Comissões pelo Proprietário (Sem fixar 16%)
+    console.log('▶ [Teste 08] Testando Alteração Dinâmica de Comissão no Painel Admin (sem fixar 16%)...');
+    const dashRes = await apiRequest('/api/admin/dashboard', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(dashRes.status, 200);
+    const giftRule = dashRes.data.commissionRules.find((r: any) => r.modality === 'GIFT');
+    assert.ok(giftRule);
+
+    // Proprietário altera comissão de presentes de 30% (3000 bps) para 25% (2500 bps)
+    const updateRuleRes = await apiRequest(`/api/admin/commission-rules/${giftRule.id}`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({
+        percentageBps: 2500, // 25.00%
+        fixedFeeCents: 0,
+      }),
+    });
+    assert.equal(updateRuleRes.status, 200);
+    assert.equal(updateRuleRes.data.rule.percentageBps, 2500);
+
+    // Envia um Bode Sabático (350 moedas = R$ 35,00 = 3500 centavos) e comprova novo cálculo de 25% em tempo real!
+    const sendBodeRes = await apiRequest('/api/gifts/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        giftCode: 'bode_sabatico',
+        receiverId: creatorId,
+        liveStreamId: liveId,
+        quantity: 1,
+      }),
+    });
+    assert.equal(sendBodeRes.status, 201);
+    assert.equal(sendBodeRes.data.finTx.grossAmountCents, 3500);
+    assert.equal(sendBodeRes.data.finTx.platformCommissionCents, 875); // 25% de 3500 = 875 centavos (R$ 8,75)
+    assert.equal(sendBodeRes.data.finTx.creatorNetAmountCents, 2625);  // 75% de 3500 = 2625 centavos (R$ 26,25)
+    console.log('   ✅ Passou! Motor financeiro recalculou automaticamente com a nova taxa configurada pelo proprietário.');
+
+    // 9. Controle de Permissões (RBAC) — Usuário comum tentando acessar Painel Admin
+    console.log('▶ [Teste 09] Testando Segurança e Controle de Permissões (RBAC)...');
+    const unauthorizedAdmin = await apiRequest('/api/admin/dashboard', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(unauthorizedAdmin.status, 403, 'Usuário comum deve ser bloqueado no Painel Admin com 403');
+    console.log('   ✅ Passou! Bloqueio RBAC confirmado.');
+
+    // 10. Saque via Pix e Aprovação Financeira
+    console.log('▶ [Teste 10] Testando Solicitação de Saque via Pix e Liquidação pelo Financeiro...');
+    const payoutRes = await apiRequest('/api/wallet/payout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({
+        amountCents: 5000, // R$ 50,00
+        pixKey: '21988887777',
+        pixKeyType: 'PHONE',
+      }),
+    });
+    assert.equal(payoutRes.status, 201);
+    const payoutId = payoutRes.data.payout.id;
+
+    const approvePayoutRes = await apiRequest(`/api/admin/payouts/${payoutId}/process`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ action: 'APPROVE' }),
+    });
+    assert.equal(approvePayoutRes.status, 200);
+    assert.equal(approvePayoutRes.data.payout.status, 'PAID');
+    console.log('   ✅ Passou! Saque Pix solicitado, validado e liquidado.');
+
+    // 11. Estornos / Reembolsos e Logs de Auditoria
+    console.log('▶ [Teste 11] Testando Estorno/Reembolso Financeiro e Log de Auditoria...');
+    const refundRes = await apiRequest(`/api/finance/transactions/${sendBodeRes.data.finTx.id}/refund`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ reason: 'Teste automatizado de estorno e conciliação.' }),
+    });
+    assert.equal(refundRes.status, 200);
+    assert.equal(refundRes.data.transaction.status, 'REFUNDED');
+    console.log('   ✅ Passou! Estorno deduzido da carteira e registrado em AuditLog.');
+
+    // 12. Mensagens Privadas e Denúncias/Moderação
+    console.log('▶ [Teste 12] Testando Mensagens Privadas e Sistema de Denúncias/Moderação...');
+    const msgRes = await apiRequest('/api/messages', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        receiverId: creatorId,
+        content: 'Gostaria de agendar uma consulta espiritual esta semana!',
+      }),
+    });
+    assert.equal(msgRes.status, 201);
+
+    const reportRes = await apiRequest('/api/reports', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        targetType: 'POST',
+        targetId: postId,
+        reasonCategory: 'SCAM_FRAUD',
+        description: 'Teste de denúncia para fila de moderação.',
+      }),
+    });
+    assert.equal(reportRes.status, 201);
+
+    const modRes = await apiRequest(`/api/admin/reports/${reportRes.data.report.id}/moderate`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({
+        status: 'DISMISSED',
+        decisionNotes: 'Analisado pela moderação humana: conteúdo legítimo dentro das regras da MYSTRA.',
+      }),
+    });
+    assert.equal(modRes.status, 200);
+    console.log('   ✅ Passou! Mensagens privadas e fluxo de moderação com justificativa validados.');
+
+    console.log('\n====================================================================');
+    console.log('🏆 TODOS OS 12 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
+    console.log('====================================================================\n');
+  } finally {
+    httpServer.close();
+    await prisma.$disconnect();
+  }
+}
+
+runTests().catch((err) => {
+  console.error('❌ Falha nos testes automatizados:', err);
+  process.exit(1);
+});

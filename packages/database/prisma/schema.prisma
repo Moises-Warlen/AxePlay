@@ -1,0 +1,682 @@
+// ============================================================================
+// MYSTRA — ESQUEMA DE BANCO DE DADOS UNIFICADO (PRISMA ORM)
+// Suporta PostgreSQL (Produção) e SQLite (Desenvolvimento Local Instantâneo)
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// 1. USUÁRIOS, PERFIS, AUTENTICAÇÃO, KYC E RBAC
+// ============================================================================
+
+model User {
+  id                   String    @id @default(uuid())
+  email                String    @unique
+  username             String    @unique
+  passwordHash         String
+  displayName          String
+  bio                  String?
+  avatarUrl            String?
+  bannerUrl            String?
+  tradition            String?   // Ex: Umbanda, Quimbanda, Luciferianismo, Bruxaria, Wicca, Candomblé, Tarot...
+  secondaryTraditions  String?   // JSON array de tradições
+  city                 String?
+  state                String?
+  country              String    @default("BR")
+  role                 String    @default("USER") // USER, CREATOR, MODERATOR, SUPPORT, FINANCE, ADMIN, OWNER
+  status               String    @default("ACTIVE") // ACTIVE, PENDING_VERIFICATION, SUSPENDED, BANNED
+  isCreator            Boolean   @default(false)
+  isVerified           Boolean   @default(false)
+  kycStatus            String    @default("NOT_SUBMITTED") // NOT_SUBMITTED, PENDING, APPROVED, REJECTED
+  documentCpfCnpj      String?
+  pixKey               String?
+  pixKeyType           String?   // CPF, CNPJ, EMAIL, PHONE, EVP
+  externalSubaccountId String?
+  birthDate            DateTime?
+  passwordResetToken   String?
+  passwordResetExpires DateTime?
+  isDemoData           Boolean   @default(false)
+  termsAcceptedAt      DateTime?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  wallet               Wallet?
+  posts                Post[]
+  comments             Comment[]
+  likes                PostLike[]
+  bookmarks            PostBookmark[]
+  watchHistory         WatchHistory[]
+  followers            Follow[]                  @relation("UserFollowers")
+  following            Follow[]                  @relation("UserFollowing")
+  communitiesOwned     Community[]
+  communityMemberships CommunityMember[]
+  spiritualCenters     SpiritualCenter[]
+  eventsOrganized      SpiritualEvent[]
+  eventTickets         EventTicket[]
+  liveStreams          LiveStream[]
+  products             Product[]
+  ordersAsBuyer        MarketplaceOrder[]        @relation("BuyerOrders")
+  ordersAsSeller       MarketplaceOrder[]        @relation("SellerOrders")
+  serviceOfferings     ServiceOffering[]
+  consultationsClient  ServiceBooking[]          @relation("ClientBookings")
+  consultationsHost    ServiceBooking[]          @relation("HostBookings")
+  subscriptionPlans    CreatorSubscriptionPlan[]
+  subscriptionsActive  UserSubscription[]        @relation("SubscriberRelation")
+  giftsSent            GiftTransaction[]         @relation("GiftSender")
+  giftsReceived        GiftTransaction[]         @relation("GiftReceiver")
+  notifications        Notification[]
+  messagesSent         DirectMessage[]           @relation("MessageSender")
+  messagesReceived     DirectMessage[]           @relation("MessageReceiver")
+  blockedUsers         UserBlock[]               @relation("Blocker")
+  blockedByUsers       UserBlock[]               @relation("Blocked")
+  reportsCreated       ModerationReport[]        @relation("Reporter")
+  reportsReceived      ModerationReport[]        @relation("ReportedUser")
+  auditLogs            AuditLog[]
+}
+
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower    User     @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+}
+
+model UserBlock {
+  id        String   @id @default(uuid())
+  blockerId String
+  blockedId String
+  reason    String?
+  createdAt DateTime @default(now())
+
+  blocker   User     @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blocked   User     @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedId])
+}
+
+// ============================================================================
+// 2. REDE SOCIAL: VÍDEOS, FEED, COMENTÁRIOS, COMUNIDADES E TEMPLOS/TERREIROS
+// ============================================================================
+
+model Post {
+  id                String         @id @default(uuid())
+  authorId          String
+  caption           String
+  mediaType         String         @default("VIDEO") // VIDEO, IMAGE, TEXT
+  videoUrl          String?
+  hlsManifestUrl    String?
+  thumbnailUrl      String?
+  durationSeconds   Int            @default(45)
+  traditionTag      String?
+  hashtags          String         @default("[]") // JSON array
+  locationName      String?
+  visibility        String         @default("PUBLIC") // PUBLIC, FOLLOWERS_ONLY, SUBSCRIBERS_ONLY, PAY_PER_VIEW
+  priceCents        Int            @default(0)
+  isSponsored       Boolean        @default(false)
+  viewsCount        Int            @default(0)
+  likesCount        Int            @default(0)
+  commentsCount     Int            @default(0)
+  sharesCount       Int            @default(0)
+  savesCount        Int            @default(0)
+  giftsTotalCoins   Int            @default(0)
+  communityId       String?
+  spiritualCenterId String?
+  isDemoData        Boolean        @default(false)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  author            User             @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  community         Community?       @relation(fields: [communityId], references: [id])
+  spiritualCenter   SpiritualCenter? @relation(fields: [spiritualCenterId], references: [id])
+  comments          Comment[]
+  likes             PostLike[]
+  bookmarks         PostBookmark[]
+  watchHistory      WatchHistory[]
+  giftTransactions  GiftTransaction[]
+}
+
+model Comment {
+  id         String    @id @default(uuid())
+  postId     String
+  authorId   String
+  parentId   String?
+  content    String
+  likesCount Int       @default(0)
+  createdAt  DateTime  @default(now())
+
+  post       Post      @relation(fields: [postId], references: [id], onDelete: Cascade)
+  author     User      @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  parent     Comment?  @relation("CommentReplies", fields: [parentId], references: [id])
+  replies    Comment[] @relation("CommentReplies")
+}
+
+model PostLike {
+  id        String   @id @default(uuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model PostBookmark {
+  id        String   @id @default(uuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model WatchHistory {
+  id             String   @id @default(uuid())
+  userId         String
+  postId         String
+  watchedSeconds Int      @default(0)
+  completed      Boolean  @default(false)
+  viewedAt       DateTime @default(now())
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  post           Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model Community {
+  id           String            @id @default(uuid())
+  slug         String            @unique
+  name         String
+  description  String
+  tradition    String
+  iconEmoji    String            @default("✨")
+  iconUrl      String?
+  bannerUrl    String?
+  isPrivate    Boolean           @default(false)
+  creatorId    String
+  membersCount Int               @default(1)
+  isDemoData   Boolean           @default(false)
+  createdAt    DateTime          @default(now())
+
+  creator      User              @relation(fields: [creatorId], references: [id])
+  members      CommunityMember[]
+  posts        Post[]
+}
+
+model CommunityMember {
+  id          String    @id @default(uuid())
+  communityId String
+  userId      String
+  role        String    @default("MEMBER")
+  joinedAt    DateTime  @default(now())
+
+  community   Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([communityId, userId])
+}
+
+model SpiritualCenter {
+  id             String           @id @default(uuid())
+  slug           String           @unique
+  name           String
+  type           String           // Terreiro, Templo, Coven, Ordem Iniciática, Ilê, Casa Esotérica
+  tradition      String
+  description    String
+  foundedYear    Int?
+  city           String
+  state          String
+  address        String?
+  phone          String?
+  websiteUrl     String?
+  avatarUrl      String?
+  bannerUrl      String?
+  ownerId        String
+  followersCount Int              @default(0)
+  videosCount    Int              @default(0)
+  eventsCount    Int              @default(0)
+  isVerified     Boolean          @default(false)
+  isDemoData     Boolean          @default(false)
+  createdAt      DateTime         @default(now())
+
+  owner          User             @relation(fields: [ownerId], references: [id])
+  posts          Post[]
+  events         SpiritualEvent[]
+}
+
+// ============================================================================
+// 3. EVENTOS, LIVES (MYSTRA LIVE) E LOJA DE PRESENTES VIRTUAIS
+// ============================================================================
+
+model SpiritualEvent {
+  id                String           @id @default(uuid())
+  title             String
+  description       String
+  category          String           // Gira, Ritual, Palestra, Curso, Encontro
+  tradition         String
+  startDate         DateTime
+  endDate           DateTime?
+  isOnline          Boolean          @default(false)
+  locationName      String?
+  city              String?
+  state             String?
+  bannerUrl         String?
+  ticketPriceCents  Int              @default(0)
+  capacity          Int              @default(100)
+  ticketsSold       Int              @default(0)
+  organizerId       String
+  spiritualCenterId String?
+  isDemoData        Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+
+  organizer         User             @relation(fields: [organizerId], references: [id])
+  spiritualCenter   SpiritualCenter? @relation(fields: [spiritualCenterId], references: [id])
+  tickets           EventTicket[]
+}
+
+model EventTicket {
+  id            String         @id @default(uuid())
+  eventId       String
+  buyerId       String
+  qrCodeToken   String         @unique
+  paidCents     Int
+  transactionId String?
+  checkedInAt   DateTime?
+  createdAt     DateTime       @default(now())
+
+  event         SpiritualEvent @relation(fields: [eventId], references: [id])
+  buyer         User           @relation(fields: [buyerId], references: [id])
+}
+
+model LiveStream {
+  id                 String            @id @default(uuid())
+  hostId             String
+  title              String
+  tradition          String?
+  thumbnailUrl       String?
+  status             String            @default("LIVE") // SCHEDULED, LIVE, ENDED
+  streamKey          String            @unique
+  playbackUrl        String?
+  isExclusive        Boolean           @default(false)
+  ticketPriceCents   Int               @default(0)
+  viewerCountCurrent Int               @default(0)
+  viewerCountPeak    Int               @default(0)
+  totalGiftsCoins    Int               @default(0)
+  totalRevenueCents  Int               @default(0)
+  guestIdsJson       String            @default("[]")
+  moderatorIdsJson   String            @default("[]")
+  startedAt          DateTime          @default(now())
+  endedAt            DateTime?
+  isDemoData         Boolean           @default(false)
+
+  host               User              @relation(fields: [hostId], references: [id])
+  giftTransactions   GiftTransaction[]
+  chatMessages       LiveChatMessage[]
+}
+
+model LiveChatMessage {
+  id            String     @id @default(uuid())
+  liveStreamId  String
+  senderId      String
+  senderName    String
+  senderAvatar  String?
+  message       String
+  giftName      String?
+  giftEmoji     String?
+  isHighlighted Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+
+  liveStream    LiveStream @relation(fields: [liveStreamId], references: [id], onDelete: Cascade)
+}
+
+model VirtualGift {
+  id                String            @id @default(uuid())
+  code              String            @unique
+  name              String
+  iconEmoji         String
+  animationType     String            @default("STANDARD") // STANDARD, GOLDEN_BURST, FULLSCREEN_PORTAL
+  coinCost          Int
+  baseValueCents    Int               // 1 moeda = R$ 0,10 (10 centavos)
+  traditionCategory String            @default("Universal")
+  description       String?
+  isActive          Boolean           @default(true)
+  sortOrder         Int               @default(0)
+  createdAt         DateTime          @default(now())
+
+  transactions      GiftTransaction[]
+}
+
+model GiftTransaction {
+  id                      String      @id @default(uuid())
+  idempotencyKey          String      @unique
+  giftId                  String
+  senderId                String
+  receiverId              String
+  liveStreamId            String?
+  postId                  String?
+  quantity                Int         @default(1)
+  totalCoinsSpent         Int
+  grossValueCents         Int
+  platformCommissionCents Int
+  creatorNetCents         Int
+  financialTransactionId  String?
+  createdAt               DateTime    @default(now())
+
+  gift                    VirtualGift @relation(fields: [giftId], references: [id])
+  sender                  User        @relation("GiftSender", fields: [senderId], references: [id])
+  receiver                User        @relation("GiftReceiver", fields: [receiverId], references: [id])
+  liveStream              LiveStream? @relation(fields: [liveStreamId], references: [id])
+  post                    Post?       @relation(fields: [postId], references: [id])
+}
+
+// ============================================================================
+// 4. MOTOR FINANCEIRO CENTRALIZADO, CARTEIRA, COMISSÕES DINÂMICAS E PIX
+// ============================================================================
+
+model CommissionRule {
+  id               String                 @id @default(uuid())
+  name             String
+  modality         String                 // GIFT, LIVE_TICKET, SUBSCRIPTION, EXCLUSIVE_CONTENT, BOOK_SALE, PHYSICAL_PRODUCT, DIGITAL_PRODUCT, COURSE, CONSULTATION, EVENT_TICKET, SPONSORSHIP, ADVERTISING, AFFILIATE
+  categorySlug     String?
+  specificUserId   String?
+  campaignCode     String?
+  percentageBps    Int                    // Ex: 1500 = 15.00%, 2000 = 20.00%, 1000 = 10.00%
+  fixedFeeCents    Int                    @default(0)
+  escrowDays       Int                    @default(7)
+  isActive         Boolean                @default(true)
+  updatedByAdminId String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  transactions     FinancialTransaction[]
+}
+
+model Wallet {
+  id                    String          @id @default(uuid())
+  userId                String          @unique
+  coinBalance           Int             @default(0)
+  pendingBalanceCents   Int             @default(0)
+  availableBalanceCents Int             @default(0)
+  totalEarnedCents      Int             @default(0)
+  totalWithdrawnCents   Int             @default(0)
+  isFrozen              Boolean         @default(false)
+  updatedAt             DateTime        @updatedAt
+
+  user                  User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ledgerEntries         LedgerEntry[]
+  payoutRequests        PayoutRequest[]
+}
+
+model FinancialTransaction {
+  id                       String          @id @default(uuid())
+  idempotencyKey           String          @unique
+  modality                 String          // Modalidade de monetização
+  status                   String          @default("ESCROW_HOLD") // PENDING, ESCROW_HOLD, AVAILABLE, COMPLETED, REFUNDED, CHARGEBACK, BLOCKED_FRAUD
+  buyerId                  String?
+  beneficiaryId            String?
+  affiliateId              String?
+  commissionRuleId         String?
+  description              String
+  paymentMethod            String          @default("PIX") // PIX, CREDIT_CARD, COINS, IN_APP_PURCHASE
+  externalProvider         String          @default("MYSTRA_SPLIT_ENGINE")
+  externalReferenceId      String?
+  grossAmountCents         Int
+  externalGatewayFeeCents  Int             @default(0)
+  platformCommissionCents  Int
+  affiliateCommissionCents Int             @default(0)
+  creatorNetAmountCents    Int
+  appliedPercentageBps     Int
+  appliedFixedFeeCents     Int             @default(0)
+  releaseAvailableAt       DateTime?
+  isFlaggedSuspect         Boolean         @default(false)
+  fraudNotes               String?
+  isDemoData               Boolean         @default(false)
+  createdAt                DateTime        @default(now())
+  updatedAt                DateTime        @updatedAt
+
+  commissionRule           CommissionRule? @relation(fields: [commissionRuleId], references: [id])
+  ledgerEntries            LedgerEntry[]
+}
+
+model LedgerEntry {
+  id                     String                @id @default(uuid())
+  walletId               String
+  financialTransactionId String?
+  entryType              String                // CREDIT_PENDING, RELEASE_TO_AVAILABLE, DEBIT_PAYOUT, REFUND_DEDUCTION, COIN_PURCHASE, COIN_SPEND
+  amountCents            Int                   @default(0)
+  coinDelta              Int                   @default(0)
+  balanceAfterCents      Int                   @default(0)
+  description            String
+  createdAt              DateTime              @default(now())
+
+  wallet                 Wallet                @relation(fields: [walletId], references: [id])
+  financialTransaction   FinancialTransaction? @relation(fields: [financialTransactionId], references: [id])
+}
+
+model PayoutRequest {
+  id                 String    @id @default(uuid())
+  walletId           String
+  userId             String
+  amountCents        Int
+  payoutFeeCents     Int       @default(0)
+  netPayoutCents     Int
+  pixKey             String
+  pixKeyType         String
+  status             String    @default("REQUESTED") // REQUESTED, UNDER_REVIEW, APPROVED, PAID, REJECTED
+  externalTransferId String?
+  receiptUrl         String?
+  reviewedByAdminId  String?
+  rejectionReason    String?
+  requestedAt        DateTime  @default(now())
+  processedAt        DateTime?
+
+  wallet             Wallet    @relation(fields: [walletId], references: [id])
+}
+
+// ============================================================================
+// 5. MARKETPLACE, SERVIÇOS (ORÁCULOS/CONSULTAS), ASSINATURAS E PUBLICIDADE
+// ============================================================================
+
+model Product {
+  id            String             @id @default(uuid())
+  sellerId      String
+  title         String
+  slug          String             @unique
+  description   String
+  productType   String             // BOOK, ORACLE_DECK, ESOTERIC_ITEM, CRAFTWORK, STUDY_MATERIAL, COURSE
+  category      String
+  tradition     String?
+  priceCents    Int
+  stockQuantity Int                @default(15)
+  isDigital     Boolean            @default(false)
+  digitalFileUrl String?
+  imageUrl      String?
+  affiliateBps  Int                @default(1000)
+  ratingAverage Float              @default(4.9)
+  reviewsCount  Int                @default(0)
+  salesCount    Int                @default(0)
+  isActive      Boolean            @default(true)
+  isDemoData    Boolean            @default(false)
+  createdAt     DateTime           @default(now())
+
+  seller        User               @relation(fields: [sellerId], references: [id])
+  orders        MarketplaceOrder[]
+}
+
+model MarketplaceOrder {
+  id                     String   @id @default(uuid())
+  productId              String
+  buyerId                String
+  sellerId               String
+  quantity               Int      @default(1)
+  totalPriceCents        Int
+  shippingCents          Int      @default(0)
+  trackingCode           String?
+  deliveryStatus         String   @default("PROCESSING")
+  financialTransactionId String?
+  buyerRating            Int?
+  buyerReview            String?
+  createdAt              DateTime @default(now())
+
+  product                Product  @relation(fields: [productId], references: [id])
+  buyer                  User     @relation("BuyerOrders", fields: [buyerId], references: [id])
+  seller                 User     @relation("SellerOrders", fields: [sellerId], references: [id])
+}
+
+model ServiceOffering {
+  id              String           @id @default(uuid())
+  hostId          String
+  title           String
+  description     String
+  category        String           // Cartomancia, Búzios, Astrologia, Consultoria Espiritual, Mentoria
+  tradition       String?
+  durationMinutes Int              @default(60)
+  priceCents      Int
+  isActive        Boolean          @default(true)
+  isDemoData      Boolean          @default(false)
+  createdAt       DateTime         @default(now())
+
+  host            User             @relation(fields: [hostId], references: [id])
+  bookings        ServiceBooking[]
+}
+
+model ServiceBooking {
+  id                     String          @id @default(uuid())
+  serviceId              String
+  clientId               String
+  hostId                 String
+  scheduledAt            DateTime
+  status                 String          @default("CONFIRMED")
+  meetingRoomUrl         String?
+  priceCents             Int
+  financialTransactionId String?
+  createdAt              DateTime        @default(now())
+
+  service                ServiceOffering @relation(fields: [serviceId], references: [id])
+  client                 User            @relation("ClientBookings", fields: [clientId], references: [id])
+  host                   User            @relation("HostBookings", fields: [hostId], references: [id])
+}
+
+model CreatorSubscriptionPlan {
+  id            String             @id @default(uuid())
+  creatorId     String
+  name          String
+  description   String
+  priceCents    Int
+  benefitsJson  String             @default("[]")
+  isActive      Boolean            @default(true)
+  createdAt     DateTime           @default(now())
+
+  creator       User               @relation(fields: [creatorId], references: [id])
+  subscriptions UserSubscription[]
+}
+
+model UserSubscription {
+  id               String                  @id @default(uuid())
+  planId           String
+  subscriberId     String
+  status           String                  @default("ACTIVE")
+  currentPeriodEnd DateTime
+  createdAt        DateTime                @default(now())
+
+  plan             CreatorSubscriptionPlan @relation(fields: [planId], references: [id])
+  subscriber       User                    @relation("SubscriberRelation", fields: [subscriberId], references: [id])
+}
+
+model AdCampaign {
+  id                     String   @id @default(uuid())
+  advertiserName         String
+  title                  String
+  targetTraditions       String   @default("Universal")
+  mediaUrl               String?
+  destinationUrl         String
+  campaignType           String   // FEED_AD, SPONSORED_VIDEO, CREATOR_SPONSORSHIP
+  budgetCents            Int
+  spentCents             Int      @default(0)
+  impressionsCount       Int      @default(0)
+  clicksCount            Int      @default(0)
+  status                 String   @default("ACTIVE")
+  financialTransactionId String?
+  isDemoData             Boolean  @default(false)
+  createdAt              DateTime @default(now())
+}
+
+// ============================================================================
+// 6. COMUNICAÇÃO, NOTIFICAÇÕES, MODERAÇÃO E AUDITORIA
+// ============================================================================
+
+model DirectMessage {
+  id         String   @id @default(uuid())
+  senderId   String
+  receiverId String
+  content    String
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  sender     User     @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver   User     @relation("MessageReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String   // FOLLOW, LIKE, COMMENT, LIVE_STARTED, GIFT_RECEIVED, PIX_RECEIVED, SALE_COMPLETED, MODERATION
+  title     String
+  body      String
+  actionUrl String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ModerationReport {
+  id                 String    @id @default(uuid())
+  reporterId         String
+  reportedUserId     String?
+  targetType         String    // POST, COMMENT, LIVE, USER, PRODUCT, COMMUNITY
+  targetId           String
+  reasonCategory     String    // RELIGIOUS_INTOLERANCE, SCAM_FRAUD, HARASSMENT, MINOR_SAFETY, ILLEGAL_CONTENT, PRIVACY
+  description        String
+  status             String    @default("OPEN") // OPEN, IN_REVIEW, ACTION_TAKEN, DISMISSED, APPEALED, APPEAL_RESOLVED
+  moderatorId        String?
+  decisionNotes      String?
+  appealText         String?
+  appealDecisionNote String?
+  isDemoData         Boolean   @default(false)
+  createdAt          DateTime  @default(now())
+  resolvedAt         DateTime?
+
+  reporter           User      @relation("Reporter", fields: [reporterId], references: [id])
+  reportedUser       User?     @relation("ReportedUser", fields: [reportedUserId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String
+  actorRole  String
+  action     String
+  entityType String
+  entityId   String
+  oldValue   String?
+  newValue   String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  actor      User     @relation(fields: [actorId], references: [id])
+}

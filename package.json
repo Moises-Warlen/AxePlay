@@ -1,0 +1,24 @@
+{
+  "name": "mystra-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MYSTRA — Rede Social, Streaming Ao Vivo (MYSTRA LIVE), Comunidades, Eventos e Marketplace do Universo Espiritual, Religioso, Místico, Esotérico e Ocultista",
+  "workspaces": [
+    "packages/database",
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "db:generate": "npm --workspace=@mystra/database run db:generate",
+    "db:push": "npm --workspace=@mystra/database run db:push",
+    "db:seed": "npm --workspace=@mystra/database run db:seed",
+    "dev:api": "npm --workspace=@mystra/api run dev",
+    "dev:web": "npm --workspace=@mystra/web run dev",
+    "dev:mobile": "npm --workspace=@mystra/mobile run start",
+    "test": "npm --workspace=@mystra/api run test",
+    "build": "npm --workspace=@mystra/database run build && npm --workspace=@mystra/api run build && npm --workspace=@mystra/web run build"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

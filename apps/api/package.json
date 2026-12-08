@@ -1,0 +1,25 @@
+{
+  "name": "@mystra/api",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsx watch ./src/server.ts",
+    "start": "tsx ./src/server.ts",
+    "test": "tsx ./src/tests/run-tests.ts",
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@mystra/database": "*",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1",
+    "tsx": "^4.19.2",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/node": "^22.13.4",
+    "typescript": "^5.7.3"
+  }
+}

@@ -1,0 +1,20 @@
+# Blueprint de Deploy Gratuito (Free Tier) — Backend MYSTRA no Render
+# Basta conectar seu repositório GitHub em https://dashboard.render.com -> New -> Blueprint
+services:
+  - type: web
+    name: mystra-api
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm --workspace=@mystra/database run db:prod:generate
+    startCommand: npm --workspace=@mystra/database run db:prod:setup && npm --workspace=@mystra/api run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "4000"
+      - key: MYSTRA_JWT_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false # Cole aqui a Connection String gratuita do Neon (neon.tech) ou Supabase

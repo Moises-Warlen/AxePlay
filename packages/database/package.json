@@ -1,0 +1,25 @@
+{
+  "name": "@mystra/database",
+  "version": "1.0.0",
+  "private": true,
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push --accept-data-loss",
+    "db:seed": "tsx ./src/seed.ts",
+    "db:seed:safe": "tsx ./src/seed-if-empty.ts",
+    "db:prod:generate": "prisma generate --schema=./prisma/schema.postgresql.prisma",
+    "db:prod:push": "prisma db push --schema=./prisma/schema.postgresql.prisma --accept-data-loss",
+    "db:prod:setup": "prisma generate --schema=./prisma/schema.postgresql.prisma && prisma db push --schema=./prisma/schema.postgresql.prisma --accept-data-loss && tsx ./src/seed-if-empty.ts",
+    "build": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.4.1",
+    "prisma": "^6.4.1",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}

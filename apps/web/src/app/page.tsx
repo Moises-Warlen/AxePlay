@@ -1,0 +1,2707 @@
+'use client';
+
+import React, { useState, useEffect } from 'react';
+import {
+  Sparkles,
+  Flame,
+  Play,
+  Heart,
+  MessageCircle,
+  Share2,
+  Bookmark,
+  Gift,
+  Search,
+  Users,
+  Radio,
+  Calendar,
+  ShoppingBag,
+  Wallet,
+  ShieldCheck,
+  Bell,
+  Send,
+  PlusCircle,
+  LogOut,
+  CheckCircle2,
+  MapPin,
+  Crown,
+  Settings,
+  AlertTriangle,
+  FileText,
+  DollarSign,
+  TrendingUp,
+  Lock,
+  Eye,
+  Sliders,
+  RefreshCw,
+  Award,
+  Smartphone,
+} from 'lucide-react';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
+
+type MainSection =
+  | 'splash'
+  | 'auth'
+  | 'feed'
+  | 'lives'
+  | 'communities'
+  | 'temples'
+  | 'events'
+  | 'marketplace'
+  | 'publish'
+  | 'messages'
+  | 'notifications'
+  | 'profile'
+  | 'wallet'
+  | 'admin'
+  | 'legal';
+
+export default function MystraPlatformPage() {
+  const [section, setSection] = useState<MainSection>('feed');
+  const [token, setToken] = useState<string | null>(null);
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [toast, setToast] = useState<{ title: string; subtitle?: string; type?: 'gold' | 'error' } | null>(null);
+  const [giftBurst, setGiftBurst] = useState<{ emoji: string; name: string; sender: string } | null>(null);
+
+  // Filtros e dados da API
+  const [selectedTradition, setSelectedTradition] = useState<string>('Todas');
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [posts, setPosts] = useState<any[]>([]);
+  const [activePostIndex, setActivePostIndex] = useState<number>(0);
+  const [lives, setLives] = useState<any[]>([]);
+  const [selectedLive, setSelectedLive] = useState<any>(null);
+  const [liveChatInput, setLiveChatInput] = useState<string>('');
+  const [giftsCatalog, setGiftsCatalog] = useState<any[]>([]);
+  const [giftModalTarget, setGiftModalTarget] = useState<{
+    receiverId: string;
+    receiverName: string;
+    liveStreamId?: string;
+    postId?: string;
+  } | null>(null);
+
+  const [communities, setCommunities] = useState<any[]>([]);
+  const [spiritualCenters, setSpiritualCenters] = useState<any[]>([]);
+  const [selectedCenter, setSelectedCenter] = useState<any>(null);
+  const [events, setEvents] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [services, setServices] = useState<any[]>([]);
+  const [marketSubTab, setMarketSubTab] = useState<'products' | 'consultations' | 'plans'>('products');
+
+  const [walletData, setWalletData] = useState<any>(null);
+  const [walletTransactions, setWalletTransactions] = useState<any[]>([]);
+  const [payoutAmountReais, setPayoutAmountReais] = useState<string>('100');
+  const [payoutPixKey, setPayoutPixKey] = useState<string>('');
+
+  const [messages, setMessages] = useState<any[]>([]);
+  const [newMessageText, setNewMessageText] = useState<string>('');
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [commentInput, setCommentInput] = useState<string>('');
+
+  // Formulário de Publicação
+  const [pubCaption, setPubCaption] = useState<string>('');
+  const [pubTradition, setPubTradition] = useState<string>('Umbanda & Candomblé');
+  const [pubVisibility, setPubVisibility] = useState<string>('PUBLIC');
+  const [pubPriceReais, setPubPriceReais] = useState<string>('0');
+  const [pubLocation, setPubLocation] = useState<string>('São Paulo - SP');
+
+  // Formulário de Auth
+  const [authMode, setAuthMode] = useState<'login' | 'register' | 'recover'>('login');
+  const [authIdentifier, setAuthIdentifier] = useState<string>('admin@mystra.app');
+  const [authPassword, setAuthPassword] = useState<string>('Mystra@2026');
+  const [authUsername, setAuthUsername] = useState<string>('');
+  const [authDisplayName, setAuthDisplayName] = useState<string>('');
+  const [authTradition, setAuthTradition] = useState<string>('Universalista & Ocultismo');
+  const [authIsCreator, setAuthIsCreator] = useState<boolean>(true);
+
+  // Painel Administrativo Master
+  const [adminData, setAdminData] = useState<any>(null);
+  const [adminTab, setAdminTab] = useState<'overview' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
+  const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
+  const [editingPercent, setEditingPercent] = useState<string>('25');
+  const [editingFixedReais, setEditingFixedReais] = useState<string>('0');
+
+  const traditionsList = [
+    'Todas',
+    'Umbanda',
+    'Quimbanda',
+    'Candomblé',
+    'Luciferianismo',
+    'Bruxaria & Wicca',
+    'Ocultismo',
+    'Cartomancia & Oráculos',
+  ];
+
+  function notify(title: string, subtitle?: string, type: 'gold' | 'error' = 'gold') {
+    setToast({ title, subtitle, type });
+    setTimeout(() => setToast(null), 4800);
+  }
+
+  useEffect(() => {
+    bootstrapSessionAndData();
+  }, []);
+
+  async function bootstrapSessionAndData() {
+    try {
+      // Faz login inicial automático na conta Proprietário/Demo para experiência imediata
+      const loginRes = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: 'admin@mystra.app', password: 'Mystra@2026' }),
+      });
+      if (loginRes.ok) {
+        const loginData = await loginRes.json();
+        setToken(loginData.token);
+        setCurrentUser(loginData.user);
+        setPayoutPixKey(loginData.user.pixKey || 'financeiro@mystra.app');
+        await refreshAllData(loginData.token);
+      } else {
+        await refreshPublicData();
+      }
+    } catch (e) {
+      console.error('Erro ao conectar na API:', e);
+    }
+  }
+
+  async function refreshPublicData(traditionFilter = selectedTradition, query = searchQuery) {
+    try {
+      const feedParams = new URLSearchParams();
+      if (traditionFilter && traditionFilter !== 'Todas') feedParams.set('tradition', traditionFilter);
+      if (query) feedParams.set('search', query);
+
+      const [feedR, livesR, giftsR, commR, centersR, eventsR, prodR, servR] = await Promise.all([
+        fetch(`${API_URL}/feed?${feedParams.toString()}`).then((r) => r.json()),
+        fetch(`${API_URL}/lives`).then((r) => r.json()),
+        fetch(`${API_URL}/gifts`).then((r) => r.json()),
+        fetch(`${API_URL}/communities`).then((r) => r.json()),
+        fetch(`${API_URL}/spiritual-centers`).then((r) => r.json()),
+        fetch(`${API_URL}/events`).then((r) => r.json()),
+        fetch(`${API_URL}/marketplace/products`).then((r) => r.json()),
+        fetch(`${API_URL}/services`).then((r) => r.json()),
+      ]);
+
+      setPosts(feedR.posts || []);
+      const liveList = livesR.lives || [];
+      setLives(liveList);
+      if (!selectedLive && liveList.length > 0) {
+        setSelectedLive(liveList[0]);
+      } else if (selectedLive) {
+        const updatedLive = liveList.find((l: any) => l.id === selectedLive.id);
+        if (updatedLive) setSelectedLive(updatedLive);
+      }
+      setGiftsCatalog(giftsR.gifts || []);
+      setCommunities(commR.communities || []);
+      const cList = centersR.centers || [];
+      setSpiritualCenters(cList);
+      if (!selectedCenter && cList.length > 0) setSelectedCenter(cList[0]);
+      setEvents(eventsR.events || []);
+      setProducts(prodR.products || []);
+      setServices(servR.services || []);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  async function refreshAllData(activeToken = token) {
+    await refreshPublicData();
+    if (!activeToken) return;
+
+    try {
+      const headers = { Authorization: `Bearer ${activeToken}` };
+      const [meR, walletR, msgR, notifR] = await Promise.all([
+        fetch(`${API_URL}/auth/me`, { headers }).then((r) => r.json()),
+        fetch(`${API_URL}/wallet/me`, { headers }).then((r) => r.json()),
+        fetch(`${API_URL}/messages`, { headers }).then((r) => r.json()),
+        fetch(`${API_URL}/notifications`, { headers }).then((r) => r.json()),
+      ]);
+
+      if (meR.user) setCurrentUser(meR.user);
+      if (walletR.wallet) {
+        setWalletData(walletR.wallet);
+        setWalletTransactions(walletR.transactions || []);
+      }
+      setMessages(msgR.messages || []);
+      setNotifications(notifR.notifications || []);
+
+      if (meR.user && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(meR.user.role)) {
+        const admR = await fetch(`${API_URL}/admin/dashboard`, { headers });
+        if (admR.ok) {
+          const admJson = await admR.json();
+          setAdminData(admJson);
+        }
+      } else {
+        setAdminData(null);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  // Troca rápida de conta de demonstração (Proprietário, Criadores de diferentes tradições ou Usuário Comum)
+  async function handleQuickSwitchAccount(email: string) {
+    try {
+      const res = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier: email, password: 'Mystra@2026' }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setToken(data.token);
+        setCurrentUser(data.user);
+        setPayoutPixKey(data.user.pixKey || '');
+        await refreshAllData(data.token);
+        notify(`Sessão alterada para ${data.user.displayName}`, `Perfil: ${data.user.role} • Tradição: ${data.user.tradition}`);
+      }
+    } catch (err) {
+      notify('Erro ao alternar conta', String(err), 'error');
+    }
+  }
+
+  async function handleAuthSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    try {
+      if (authMode === 'login') {
+        const res = await fetch(`${API_URL}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ identifier: authIdentifier, password: authPassword }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          notify('Falha na autenticação', data.error, 'error');
+          return;
+        }
+        setToken(data.token);
+        setCurrentUser(data.user);
+        await refreshAllData(data.token);
+        setSection('feed');
+        notify(`Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`, 'Conexão espiritual e financeira ativa.');
+      } else if (authMode === 'register') {
+        const res = await fetch(`${API_URL}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: authIdentifier,
+            username: authUsername || authIdentifier.split('@')[0],
+            password: authPassword,
+            displayName: authDisplayName || 'Novo Iniciado MYSTRA',
+            tradition: authTradition,
+            isCreator: authIsCreator,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          notify('Erro no cadastro', data.error, 'error');
+          return;
+        }
+        setToken(data.token);
+        setCurrentUser(data.user);
+        await refreshAllData(data.token);
+        setSection('feed');
+        notify('Conta criada com sucesso!', 'Você ganhou +100 Mystra Coins de boas-vindas!');
+      } else {
+        const res = await fetch(`${API_URL}/auth/recover-password`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: authIdentifier, newPassword: authPassword }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          notify('Erro na recuperação', data.error, 'error');
+          return;
+        }
+        notify('Recuperação concluída!', data.message);
+        setAuthMode('login');
+      }
+    } catch (err: any) {
+      notify('Erro de comunicação', err.message, 'error');
+    }
+  }
+
+  async function handleLikePost(postId: string) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/posts/${postId}/like`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      await refreshPublicData();
+    }
+  }
+
+  async function handleBookmarkPost(postId: string) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/posts/${postId}/bookmark`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      notify(data.saved ? 'Salvo nos seus Favoritos ✨' : 'Removido dos Favoritos');
+      await refreshPublicData();
+    }
+  }
+
+  async function handleAddComment(postId: string) {
+    if (!token) return setSection('auth');
+    if (!commentInput.trim()) return;
+    const res = await fetch(`${API_URL}/posts/${postId}/comments`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ content: commentInput }),
+    });
+    if (res.ok) {
+      setCommentInput('');
+      notify('Comentário publicado!');
+      await refreshPublicData();
+    }
+  }
+
+  async function handleSendGift(gift: any) {
+    if (!token || !giftModalTarget) return setSection('auth');
+
+    const res = await fetch(`${API_URL}/gifts/send`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        giftCode: gift.code,
+        receiverId: giftModalTarget.receiverId,
+        liveStreamId: giftModalTarget.liveStreamId,
+        postId: giftModalTarget.postId,
+        quantity: 1,
+      }),
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      notify('Não foi possível enviar o presente', data.error, 'error');
+      return;
+    }
+
+    setGiftBurst({
+      emoji: gift.iconEmoji,
+      name: gift.name,
+      sender: currentUser?.displayName || 'Você',
+    });
+    setTimeout(() => setGiftBurst(null), 3500);
+
+    const calc = data.commissionCalc;
+    notify(
+      `Presente Enviado: ${gift.iconEmoji} ${gift.name}!`,
+      `Criador recebeu R$ ${(calc.creatorNetAmountCents / 100).toFixed(2)} | Comissão MYSTRA (${(calc.appliedPercentageBps / 100).toFixed(1)}%): R$ ${(calc.platformCommissionCents / 100).toFixed(2)}`
+    );
+    setGiftModalTarget(null);
+    await refreshAllData();
+  }
+
+  async function handleBuyCoins(coinsAmount: number) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/wallet/buy-coins`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ coinsAmount, paymentMethod: 'PIX' }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      notify(
+        `Recarga de +${coinsAmount} Mystra Coins Confirmada! 🪙`,
+        `Saldo atual: ${data.wallet.coinBalance} moedas disponíveis para presentes.`
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro na recarga', data.error, 'error');
+    }
+  }
+
+  async function handleSendLiveChat(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token || !selectedLive || !liveChatInput.trim()) return;
+    const res = await fetch(`${API_URL}/lives/${selectedLive.id}/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ message: liveChatInput }),
+    });
+    if (res.ok) {
+      setLiveChatInput('');
+      await refreshPublicData();
+    }
+  }
+
+  async function handlePublishPost(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return setSection('auth');
+    const priceCents = Math.round(( parseFloat(pubPriceReais || '0') || 0 ) * 100);
+    const res = await fetch(`${API_URL}/posts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        caption: pubCaption,
+        traditionTag: pubTradition,
+        locationName: pubLocation,
+        visibility: priceCents > 0 ? 'PAY_PER_VIEW' : pubVisibility,
+        priceCents,
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setPubCaption('');
+      notify('Publicação lançada no Feed MYSTRA!', 'Seu vídeo já está disponível para a comunidade.');
+      await refreshAllData();
+      setSection('feed');
+      setActivePostIndex(0);
+    } else {
+      notify('Erro ao publicar', data.error, 'error');
+    }
+  }
+
+  async function handleBuyMarketplaceProduct(product: any) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/marketplace/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ productId: product.id, quantity: 1, paymentMethod: 'PIX' }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      const c = data.commissionBreakdown;
+      notify(
+        `Compra Confirmada: ${product.title}`,
+        `Bruto: R$ ${(c.grossAmountCents / 100).toFixed(2)} | Comissão MYSTRA (${(c.appliedPercentageBps / 100).toFixed(1)}%): R$ ${(c.platformCommissionCents / 100).toFixed(2)} | Líquido Vendedor: R$ ${(c.creatorNetAmountCents / 100).toFixed(2)}`
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro na compra', data.error, 'error');
+    }
+  }
+
+  async function handleBookConsultation(service: any) {
+    if (!token) return setSection('auth');
+    const res = await fetch(`${API_URL}/services/${service.id}/book`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({}),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      const c = data.commissionBreakdown;
+      notify(
+        `Consulta Agendada: ${service.title}`,
+        `Sala virtual gerada! Comissão MYSTRA (${(c.appliedPercentageBps / 100).toFixed(1)}%): R$ ${(c.platformCommissionCents / 100).toFixed(2)} | Líquido Oraculista: R$ ${(c.creatorNetAmountCents / 100).toFixed(2)}`
+      );
+      await refreshAllData();
+    } else {
+      notify('Erro ao agendar', data.error, 'error');
+    }
+  }
+
+  async function handleRequestPixPayout(e: React.FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    const amountCents = Math.round((parseFloat(payoutAmountReais) || 0) * 100);
+    const res = await fetch(`${API_URL}/wallet/payout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        amountCents,
+        pixKey: payoutPixKey,
+        pixKeyType: 'EMAIL',
+      }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      notify(
+        `Saque Pix de R$ ${(amountCents / 100).toFixed(2)} Solicitado!`,
+        `Chave Pix destino: ${payoutPixKey}. Acompanhe na sua carteira ou aprove no Painel Admin.`
+      );
+      await refreshAllData();
+    } else {
+      notify('Não foi possível solicitar o saque', data.error, 'error');
+    }
+  }
+
+  async function handleUpdateCommissionRule(ruleId: string) {
+    if (!token) return;
+    const percentageBps = Math.round((parseFloat(editingPercent) || 0) * 100);
+    const fixedFeeCents = Math.round((parseFloat(editingFixedReais) || 0) * 100);
+
+    const res = await fetch(`${API_URL}/admin/commission-rules/${ruleId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ percentageBps, fixedFeeCents }),
+    });
+    const data = await res.json();
+    if (res.ok) {
+      notify(
+        'Regra de Comissão Atualizada em Tempo Real! ⚡',
+        `${data.rule.name}: ${(data.rule.percentageBps / 100).toFixed(2)}% + R$ ${(data.rule.fixedFeeCents / 100).toFixed(2)} fixo.`
+      );
+      setEditingRuleId(null);
+      await refreshAllData();
+    } else {
+      notify('Erro ao salvar comissão', data.error, 'error');
+    }
+  }
+
+  async function handleProcessAdminPayout(payoutId: string, action: 'APPROVE' | 'REJECT') {
+    if (!token) return;
+    const res = await fetch(`${API_URL}/admin/payouts/${payoutId}/process`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ action }),
+    });
+    if (res.ok) {
+      notify(
+        action === 'APPROVE' ? 'Repasse Pix Aprovado e Liquidado!' : 'Saque Rejeitado e Estornado à Carteira'
+      );
+      await refreshAllData();
+    }
+  }
+
+  const currentPost = posts[activePostIndex] || posts[0];
+
+  return (
+    <div className="min-h-screen bg-[#07050A] text-[#F8F5FF] flex flex-col md:flex-row">
+      {/* TOAST DE NOTIFICAÇÃO EM TEMPO REAL */}
+      {toast && (
+        <div
+          className={`fixed top-5 right-5 z-50 max-w-md px-5 py-4 rounded-2xl shadow-2xl border backdrop-blur-xl transition-all ${
+            toast.type === 'error'
+              ? 'bg-red-950/95 border-red-500 text-red-100'
+              : 'bg-[#110D1A]/95 border-[#D4AF37] text-[#F8F5FF]'
+          }`}
+        >
+          <div className="flex items-start gap-3">
+            <Sparkles className="w-5 h-5 text-[#D4AF37] shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-sm text-[#F5D061]">{toast.title}</p>
+              {toast.subtitle && <p className="text-xs text-[#D1C7E0] mt-1">{toast.subtitle}</p>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ANIMAÇÃO DE PRESENTE MÍSTICO NA TELA */}
+      {giftBurst && (
+        <div className="fixed inset-0 pointer-events-none z-50 flex items-center justify-center">
+          <div className="animate-gift-burst bg-gradient-to-b from-[#2E1065]/95 to-[#110D1A]/95 border-2 border-[#D4AF37] px-10 py-8 rounded-3xl shadow-[0_0_80px_rgba(212,175,55,0.6)] text-center">
+            <div className="text-7xl mb-3">{giftBurst.emoji}</div>
+            <p className="text-xs uppercase tracking-widest text-[#F5D061] font-bold">Presente Místico Enviado!</p>
+            <h3 className="text-2xl font-extrabold text-white mt-1">{giftBurst.name}</h3>
+            <p className="text-sm text-[#A79EB8] mt-1">Por {giftBurst.sender}</p>
+          </div>
+        </div>
+      )}
+
+      {/* SIDEBAR ESQUERDA (DESKTOP/TABLET) — BASEADA NO MENU LATERAL E NAVEGAÇÃO DA REFERÊNCIA */}
+      <aside className="w-full md:w-72 bg-[#110D1A] border-b md:border-b-0 md:border-r border-[#D4AF37]/20 flex flex-col justify-between shrink-0">
+        <div>
+          {/* Logotipo Oficial MYSTRA */}
+          <div className="p-5 border-b border-[#D4AF37]/20 flex items-center justify-between">
+            <button onClick={() => setSection('splash')} className="flex items-center gap-3 text-left group">
+              <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2E1065] via-[#1C142B] to-[#D4AF37]/40 border border-[#D4AF37] flex items-center justify-center shadow-[0_0_20px_rgba(212,175,55,0.25)]">
+                <Sparkles className="w-6 h-6 text-[#D4AF37]" />
+              </div>
+              <div>
+                <h1 className="text-xl font-black tracking-[0.22em] text-transparent bg-clip-text bg-gradient-to-r from-[#F5D061] via-[#D4AF37] to-[#F8F5FF]">
+                  MYSTRA
+                </h1>
+                <p className="text-[10px] uppercase tracking-widest text-[#A79EB8]">
+                  Rede Social Mística & Oculta
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Card do Usuário Logado + Seletor Rápido de Contas Demo */}
+          <div className="p-4 border-b border-[#2E1065]/60 bg-[#07050A]/50">
+            {currentUser ? (
+              <div>
+                <div className="flex items-center gap-3">
+                  <img
+                    src={
+                      currentUser.avatarUrl ||
+                      'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80'
+                    }
+                    alt={currentUser.displayName}
+                    className="w-11 h-11 rounded-full object-cover border-2 border-[#D4AF37]"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1">
+                      <p className="font-bold text-sm truncate">{currentUser.displayName}</p>
+                      {currentUser.isVerified && <CheckCircle2 className="w-4 h-4 text-[#D4AF37] shrink-0" />}
+                    </div>
+                    <p className="text-xs text-[#A79EB8] truncate">
+                      @{currentUser.username} • <span className="text-[#F5D061]">{currentUser.role}</span>
+                    </p>
+                  </div>
+                </div>
+
+                {/* Saldo Rápido de Moedas e Carteira */}
+                <div className="grid grid-cols-2 gap-2 mt-3">
+                  <button
+                    onClick={() => setSection('wallet')}
+                    className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/30 rounded-xl p-2 text-left transition"
+                  >
+                    <p className="text-[10px] text-[#A79EB8] uppercase">Mystra Coins</p>
+                    <p className="text-sm font-bold text-[#F5D061]">
+                      🪙 {walletData?.coinBalance ?? currentUser.wallet?.coinBalance ?? 0}
+                    </p>
+                  </button>
+                  <button
+                    onClick={() => setSection('wallet')}
+                    className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/30 rounded-xl p-2 text-left transition"
+                  >
+                    <p className="text-[10px] text-[#A79EB8] uppercase">Saldo Pix</p>
+                    <p className="text-sm font-bold text-emerald-400">
+                      R$ {((walletData?.availableBalanceCents || 0) / 100).toFixed(2)}
+                    </p>
+                  </button>
+                </div>
+
+                {/* Alternador Rápido de Perfis para Testar Todos os Fluxos */}
+                <div className="mt-3 pt-2 border-t border-white/10">
+                  <p className="text-[10px] uppercase tracking-wider text-[#A79EB8] mb-1.5">
+                    Alternar Perfil de Teste [DEMO]:
+                  </p>
+                  <div className="flex flex-wrap gap-1">
+                    <button
+                      onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
+                      className={`text-[10px] px-2 py-1 rounded-md border ${
+                        currentUser.email === 'admin@mystra.app'
+                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
+                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      👑 Proprietário
+                    </button>
+                    <button
+                      onClick={() => handleQuickSwitchAccount('ogum@mystra.app')}
+                      className={`text-[10px] px-2 py-1 rounded-md border ${
+                        currentUser.email === 'ogum@mystra.app'
+                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
+                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      ⚔️ Pai Ogum
+                    </button>
+                    <button
+                      onClick={() => handleQuickSwitchAccount('hecate@mystra.app')}
+                      className={`text-[10px] px-2 py-1 rounded-md border ${
+                        currentUser.email === 'hecate@mystra.app'
+                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
+                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      🌙 Bruxaria/Tarot
+                    </button>
+                    <button
+                      onClick={() => handleQuickSwitchAccount('quimbanda@mystra.app')}
+                      className={`text-[10px] px-2 py-1 rounded-md border ${
+                        currentUser.email === 'quimbanda@mystra.app'
+                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
+                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      🔱 Quimbanda
+                    </button>
+                    <button
+                      onClick={() => handleQuickSwitchAccount('usuario@mystra.app')}
+                      className={`text-[10px] px-2 py-1 rounded-md border ${
+                        currentUser.email === 'usuario@mystra.app'
+                          ? 'bg-[#D4AF37] text-black font-bold border-[#D4AF37]'
+                          : 'border-white/15 text-[#D1C7E0] hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      👤 Conta Gratuita
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <button
+                onClick={() => setSection('auth')}
+                className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-bold text-sm"
+              >
+                Entrar / Criar Conta
+              </button>
+            )}
+          </div>
+
+          {/* Menu de Navegação Principal (Todas as Telas da Imagem de Referência + Expansões MYSTRA) */}
+          <nav className="p-3 space-y-1 overflow-x-auto md:overflow-visible flex md:block gap-1">
+            {[
+              { id: 'feed', label: 'Feed de Vídeos', icon: Play },
+              { id: 'lives', label: 'MYSTRA LIVE', icon: Radio, badge: `${lives.length} AO VIVO` },
+              { id: 'communities', label: 'Comunidades', icon: Users },
+              { id: 'temples', label: 'Templos & Terreiros', icon: Flame },
+              { id: 'events', label: 'Eventos & Giras', icon: Calendar },
+              { id: 'marketplace', label: 'Marketplace & Oráculos', icon: ShoppingBag },
+              { id: 'publish', label: 'Publicar Conteúdo', icon: PlusCircle },
+              { id: 'messages', label: 'Mensagens Privadas', icon: MessageCircle },
+              { id: 'notifications', label: 'Notificações', icon: Bell },
+              { id: 'wallet', label: 'Carteira & Ganhos Pix', icon: Wallet },
+              { id: 'profile', label: 'Meu Perfil & Planos', icon: Crown },
+              { id: 'admin', label: 'Painel Administrativo', icon: Sliders, highlight: true },
+              { id: 'legal', label: '14 Políticas & Regras', icon: FileText },
+              { id: 'splash', label: 'Tela Splash / Marca', icon: Sparkles },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setSection(item.id as MainSection)}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition whitespace-nowrap ${
+                    active
+                      ? 'bg-gradient-to-r from-[#2E1065] to-[#1C142B] text-[#F5D061] border border-[#D4AF37]/60 shadow-lg'
+                      : item.highlight
+                      ? 'text-[#F5D061] hover:bg-[#1C142B] border border-[#D4AF37]/20'
+                      : 'text-[#D1C7E0] hover:bg-[#1C142B] hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Icon className={`w-4 h-4 ${active ? 'text-[#D4AF37]' : 'text-[#A79EB8]'}`} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.badge && (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-600 text-white animate-pulse">
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Rodapé da Sidebar */}
+        <div className="hidden md:block p-4 border-t border-[#D4AF37]/15 text-xs text-[#A79EB8]">
+          <div className="flex items-center justify-between">
+            <span>Status API & Banco:</span>
+            <span className="text-emerald-400 font-semibold flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" /> Online
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-[#A79EB8]/70">
+            Web Responsiva • Android • iOS Unificados
+          </p>
+        </div>
+      </aside>
+
+      {/* ÁREA CENTRAL DE CONTEÚDO */}
+      <main className="flex-1 min-w-0 overflow-y-auto">
+        {/* ===================================================================
+            TELA 1: SPLASH SCREEN & IDENTIDADE VISUAL MYSTRA (Ref. Imagem 1)
+           =================================================================== */}
+        {section === 'splash' && (
+          <div className="min-h-screen flex items-center justify-center p-6 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#2E1065] via-[#07050A] to-[#07050A]">
+            <div className="max-w-md w-full bg-[#110D1A]/90 border-2 border-[#D4AF37]/50 rounded-[36px] p-8 text-center shadow-[0_0_90px_rgba(212,175,55,0.2)] relative overflow-hidden">
+              <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-b from-[#2E1065] to-[#07050A] border-2 border-[#D4AF37] flex items-center justify-center shadow-[0_0_40px_rgba(212,175,55,0.4)] mb-6">
+                <Sparkles className="w-12 h-12 text-[#D4AF37]" />
+              </div>
+              <h1 className="text-4xl font-black tracking-[0.25em] text-transparent bg-clip-text bg-gradient-to-r from-[#F5D061] via-[#D4AF37] to-[#FFF]">
+                MYSTRA
+              </h1>
+              <p className="text-lg font-medium text-[#F8F5FF] mt-3">
+                Conectando pessoas, templos, terreiros, covens e tradições.
+              </p>
+              <p className="text-xs text-[#A79EB8] mt-3 leading-relaxed">
+                Umbanda • Quimbanda & Kimbanda • Candomblé • Luciferianismo • Satanismo • Bruxaria • Wicca • Ocultismo • Esoterismo • Espiritualismo • Cartomancia & Oráculos
+              </p>
+
+              <div className="mt-8 space-y-3">
+                <button
+                  onClick={() => setSection('feed')}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-[#07050A] font-extrabold text-base shadow-lg hover:brightness-110 transition"
+                >
+                  Começar Experiência
+                </button>
+                <button
+                  onClick={() => setSection('auth')}
+                  className="w-full py-3 rounded-2xl bg-[#1C142B] border border-[#D4AF37]/40 text-[#F5D061] font-semibold text-sm hover:bg-[#2E1065] transition"
+                >
+                  Já tem uma conta? Entrar / Cadastrar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 2: LOGIN, CADASTRO E RECUPERAÇÃO DE SENHA (Ref. Imagem 2)
+           =================================================================== */}
+        {section === 'auth' && (
+          <div className="min-h-screen flex items-center justify-center p-6">
+            <div className="max-w-md w-full bg-[#110D1A] border border-[#D4AF37]/40 rounded-[32px] p-8 shadow-2xl">
+              <div className="text-center mb-6">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1C142B] border border-[#D4AF37] flex items-center justify-center mb-3">
+                  <Sparkles className="w-8 h-8 text-[#D4AF37]" />
+                </div>
+                <h2 className="text-2xl font-black tracking-widest text-[#F5D061]">MYSTRA</h2>
+                <p className="text-sm text-[#A79EB8] mt-1">
+                  {authMode === 'login'
+                    ? 'Entre na sua conta'
+                    : authMode === 'register'
+                    ? 'Crie sua conta gratuita ou de Criador'
+                    : 'Recuperar acesso à conta'}
+                </p>
+              </div>
+
+              <form onSubmit={handleAuthSubmit} className="space-y-4">
+                <div>
+                  <label className="text-xs text-[#A79EB8] block mb-1">E-mail ou Nome de Usuário</label>
+                  <input
+                    type="text"
+                    value={authIdentifier}
+                    onChange={(e) => setAuthIdentifier(e.target.value)}
+                    placeholder="seu@email.com ou @usuario"
+                    className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+                    required
+                  />
+                </div>
+
+                {authMode === 'register' && (
+                  <>
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">Nome de Exibição / Nome Sacerdotal</label>
+                      <input
+                        type="text"
+                        value={authDisplayName}
+                        onChange={(e) => setAuthDisplayName(e.target.value)}
+                        placeholder="Ex: Mãe Janaína / Mestre Rafael"
+                        className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-4 py-3 text-sm text-white"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-[#A79EB8] block mb-1">Tradição / Afinidade Espiritual</label>
+                      <input
+                        type="text"
+                        value={authTradition}
+                        onChange={(e) => setAuthTradition(e.target.value)}
+                        placeholder="Ex: Umbanda, Bruxaria, Quimbanda, Tarot..."
+                        className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-4 py-3 text-sm text-white"
+                      />
+                    </div>
+                    <label className="flex items-center gap-2 text-xs text-[#D1C7E0] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={authIsCreator}
+                        onChange={(e) => setAuthIsCreator(e.target.checked)}
+                        className="accent-[#D4AF37]"
+                      />
+                      Ativar Conta de Criador de Conteúdo (Gratuito para publicar e fazer lives)
+                    </label>
+                  </>
+                )}
+
+                <div>
+                  <label className="text-xs text-[#A79EB8] block mb-1">
+                    {authMode === 'recover' ? 'Nova Senha (mín. 6 caracteres)' : 'Senha'}
+                  </label>
+                  <input
+                    type="password"
+                    value={authPassword}
+                    onChange={(e) => setAuthPassword(e.target.value)}
+                    className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-4 py-3 text-sm text-white"
+                    required
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-sm shadow-lg"
+                >
+                  {authMode === 'login'
+                    ? 'Entrar'
+                    : authMode === 'register'
+                    ? 'Criar Conta na MYSTRA'
+                    : 'Redefinir Senha'}
+                </button>
+              </form>
+
+              <div className="mt-5 flex flex-col gap-2 text-center text-xs text-[#A79EB8]">
+                {authMode !== 'recover' && (
+                  <button onClick={() => setAuthMode('recover')} className="hover:text-[#F5D061]">
+                    Esqueci minha senha
+                  </button>
+                )}
+                {authMode === 'login' ? (
+                  <button onClick={() => setAuthMode('register')} className="text-[#F5D061] font-semibold">
+                    Não tem uma conta? Cadastre-se gratuitamente
+                  </button>
+                ) : (
+                  <button onClick={() => setAuthMode('login')} className="text-[#F5D061] font-semibold">
+                    Já possui conta? Entrar
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 3: FEED VERTICAL DE VÍDEOS CURTOS ESTILO TIKTOK (Ref. Imagem 3 e 16)
+           =================================================================== */}
+        {section === 'feed' && (
+          <div className="p-4 md:p-6 max-w-6xl mx-auto">
+            {/* Barra Superior de Busca e Filtro Universal de Tradições */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-5">
+              <div className="flex items-center gap-2 overflow-x-auto pb-2 md:pb-0">
+                {traditionsList.map((trad) => (
+                  <button
+                    key={trad}
+                    onClick={() => {
+                      setSelectedTradition(trad);
+                      setActivePostIndex(0);
+                      refreshPublicData(trad, searchQuery);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition border ${
+                      selectedTradition === trad
+                        ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                        : 'bg-[#110D1A] text-[#D1C7E0] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+                    }`}
+                  >
+                    {trad}
+                  </button>
+                ))}
+              </div>
+
+              <div className="relative w-full md:w-72">
+                <Search className="w-4 h-4 text-[#A79EB8] absolute left-3.5 top-3" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    refreshPublicData(selectedTradition, e.target.value);
+                  }}
+                  placeholder="Buscar vídeos, #hashtags, tradições..."
+                  className="w-full bg-[#110D1A] border border-[#D4AF37]/30 rounded-full pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-[#D4AF37]"
+                />
+              </div>
+            </div>
+
+            {currentPost ? (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                {/* Player Vertical Estilo TikTok (9:16) */}
+                <div className="lg:col-span-7 flex flex-col items-center">
+                  <div className="relative w-full max-w-[420px] aspect-[9/16] rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/40 shadow-[0_0_50px_rgba(0,0,0,0.9)]">
+                    <video
+                      key={currentPost.id}
+                      src={currentPost.videoUrl}
+                      poster={currentPost.thumbnailUrl}
+                      className="w-full h-full object-cover"
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      controls
+                    />
+
+                    {/* Topo do Player: Para Você | Seguindo | Badge de Tradição */}
+                    <div className="absolute top-4 inset-x-4 flex items-center justify-between pointer-events-none">
+                      <div className="flex items-center gap-3 bg-black/60 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10">
+                        <span className="text-xs font-bold text-[#F5D061] border-b-2 border-[#D4AF37] pb-0.5">
+                          Para você
+                        </span>
+                        <span className="text-xs text-white/70">Seguindo</span>
+                      </div>
+                      <span className="text-[11px] font-bold px-3 py-1 rounded-full bg-[#2E1065]/90 border border-[#D4AF37]/50 text-[#F5D061]">
+                        {currentPost.traditionTag}
+                      </span>
+                    </div>
+
+                    {/* Botões Laterais Direitos do TikTok (Curtir, Comentar, Presentear, Salvar, Compartilhar) */}
+                    <div className="absolute right-3 bottom-24 flex flex-col items-center gap-4 z-20">
+                      <button
+                        onClick={() => handleLikePost(currentPost.id)}
+                        className="flex flex-col items-center group"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center group-hover:border-rose-500 group-hover:bg-rose-950/60 transition">
+                          <Heart className="w-6 h-6 text-rose-500 fill-rose-500" />
+                        </div>
+                        <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.likesCount}</span>
+                      </button>
+
+                      <button className="flex flex-col items-center">
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
+                          <MessageCircle className="w-6 h-6 text-white" />
+                        </div>
+                        <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.commentsCount}</span>
+                      </button>
+
+                      {/* Botão Enviar Presente Virtual (Rosa, Tridente de Exu, Bode, Dragão...) */}
+                      <button
+                        onClick={() =>
+                          setGiftModalTarget({
+                            receiverId: currentPost.author.id,
+                            receiverName: currentPost.author.displayName,
+                            postId: currentPost.id,
+                          })
+                        }
+                        className="flex flex-col items-center group"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#2E1065] to-[#D4AF37] border-2 border-[#F5D061] flex items-center justify-center shadow-[0_0_20px_rgba(212,175,55,0.6)] group-hover:scale-110 transition">
+                          <Gift className="w-6 h-6 text-black" />
+                        </div>
+                        <span className="text-[11px] font-extrabold text-[#F5D061] mt-1 drop-shadow">
+                          {currentPost.giftsTotalCoins} 🪙
+                        </span>
+                      </button>
+
+                      <button
+                        onClick={() => handleBookmarkPost(currentPost.id)}
+                        className="flex flex-col items-center"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
+                          <Bookmark className="w-5 h-5 text-[#F5D061]" />
+                        </div>
+                        <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.savesCount}</span>
+                      </button>
+
+                      <button
+                        onClick={() => notify('Link copiado!', `https://mystra.app/video/${currentPost.id}`)}
+                        className="flex flex-col items-center"
+                      >
+                        <div className="w-12 h-12 rounded-full bg-black/65 border border-white/20 flex items-center justify-center">
+                          <Share2 className="w-5 h-5 text-white" />
+                        </div>
+                        <span className="text-xs font-bold mt-1 drop-shadow">{currentPost.sharesCount}</span>
+                      </button>
+                    </div>
+
+                    {/* Informações Inferiores do Vídeo */}
+                    <div className="absolute bottom-4 left-4 right-20 bg-gradient-to-t from-black/95 via-black/70 to-transparent p-3 rounded-2xl">
+                      <div className="flex items-center gap-2 mb-1.5">
+                        <img
+                          src={currentPost.author?.avatarUrl}
+                          alt={currentPost.author?.displayName}
+                          className="w-9 h-9 rounded-full border border-[#D4AF37] object-cover"
+                        />
+                        <div>
+                          <div className="flex items-center gap-1">
+                            <span className="font-bold text-sm text-white">@{currentPost.author?.username}</span>
+                            {currentPost.author?.isVerified && (
+                              <CheckCircle2 className="w-4 h-4 text-[#D4AF37]" />
+                            )}
+                          </div>
+                          {currentPost.spiritualCenter && (
+                            <span className="text-[11px] text-[#F5D061] block">
+                              🏛️ {currentPost.spiritualCenter.name}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <p className="text-xs text-[#F8F5FF] line-clamp-3 leading-relaxed">
+                        {currentPost.caption}
+                      </p>
+                      {currentPost.visibility === 'PAY_PER_VIEW' && (
+                        <div className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#D4AF37] text-black font-bold text-[11px]">
+                          <Lock className="w-3.5 h-3.5" /> Conteúdo Exclusivo • R${' '}
+                          {(currentPost.priceCents / 100).toFixed(2)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Controles de Navegação Vertical entre Vídeos */}
+                  <div className="flex items-center gap-3 mt-4">
+                    <button
+                      onClick={() =>
+                        setActivePostIndex((prev) => (prev > 0 ? prev - 1 : posts.length - 1))
+                      }
+                      className="px-4 py-2 rounded-xl bg-[#110D1A] border border-[#D4AF37]/30 text-xs font-bold hover:border-[#D4AF37]"
+                    >
+                      ⬆️ Vídeo Anterior
+                    </button>
+                    <span className="text-xs text-[#A79EB8]">
+                      Vídeo {activePostIndex + 1} de {posts.length}
+                    </span>
+                    <button
+                      onClick={() =>
+                        setActivePostIndex((prev) => (prev + 1 < posts.length ? prev + 1 : 0))
+                      }
+                      className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black text-xs font-extrabold hover:brightness-110"
+                    >
+                      ⬇️ Próximo Vídeo
+                    </button>
+                  </div>
+                </div>
+
+                {/* Coluna Direita do Feed: Comentários, Presentes Rápidos e Lista de Vídeos */}
+                <div className="lg:col-span-5 space-y-5">
+                  {/* Barra Rápida de Presentes Virtuais no Vídeo */}
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-4">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-bold text-[#F5D061] flex items-center gap-2">
+                        <Gift className="w-4 h-4" /> Apoiar Criador com Presente Místico
+                      </h3>
+                      <button
+                        onClick={() =>
+                          setGiftModalTarget({
+                            receiverId: currentPost.author.id,
+                            receiverName: currentPost.author.displayName,
+                            postId: currentPost.id,
+                          })
+                        }
+                        className="text-xs text-[#D4AF37] underline"
+                      >
+                        Ver todos ({giftsCatalog.length})
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      {giftsCatalog.slice(0, 8).map((g) => (
+                        <button
+                          key={g.id}
+                          onClick={() => {
+                            setGiftModalTarget({
+                              receiverId: currentPost.author.id,
+                              receiverName: currentPost.author.displayName,
+                              postId: currentPost.id,
+                            });
+                          }}
+                          className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/25 rounded-xl p-2 flex flex-col items-center transition"
+                        >
+                          <span className="text-2xl">{g.iconEmoji}</span>
+                          <span className="text-[10px] font-semibold text-white truncate w-full text-center mt-1">
+                            {g.name}
+                          </span>
+                          <span className="text-[10px] text-[#F5D061] font-bold">{g.coinCost} 🪙</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Gaveta de Comentários e Respostas */}
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/25 rounded-2xl p-4">
+                    <h3 className="text-sm font-bold text-white mb-3">
+                      Comentários ({currentPost.comments?.length || 0})
+                    </h3>
+                    <div className="space-y-3 max-h-60 overflow-y-auto pr-1">
+                      {currentPost.comments?.map((c: any) => (
+                        <div key={c.id} className="bg-[#1C142B] p-3 rounded-xl border border-white/5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-[#F5D061]">@{c.author?.username}</span>
+                            <span className="text-[10px] text-[#A79EB8]">❤️ {c.likesCount}</span>
+                          </div>
+                          <p className="text-xs text-[#F8F5FF] mt-1">{c.content}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-3 flex gap-2">
+                      <input
+                        type="text"
+                        value={commentInput}
+                        onChange={(e) => setCommentInput(e.target.value)}
+                        placeholder="Escreva um comentário respeitoso..."
+                        className="flex-1 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2 text-xs text-white"
+                      />
+                      <button
+                        onClick={() => handleAddComment(currentPost.id)}
+                        className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black font-bold text-xs"
+                      >
+                        Enviar
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Outros Vídeos Recomendados no Feed */}
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/25 rounded-2xl p-4">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-[#A79EB8] mb-3">
+                      Explorar Mais Vídeos no Feed
+                    </h3>
+                    <div className="space-y-2">
+                      {posts.map((p, idx) => (
+                        <button
+                          key={p.id}
+                          onClick={() => setActivePostIndex(idx)}
+                          className={`w-full flex items-center gap-3 p-2 rounded-xl text-left transition border ${
+                            idx === activePostIndex
+                              ? 'bg-[#2E1065]/60 border-[#D4AF37]'
+                              : 'bg-[#1C142B]/60 border-transparent hover:border-white/20'
+                          }`}
+                        >
+                          <img
+                            src={p.thumbnailUrl}
+                            alt={p.caption}
+                            className="w-12 h-16 rounded-lg object-cover shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-[#F5D061] truncate">
+                              @{p.author?.username} • {p.traditionTag}
+                            </p>
+                            <p className="text-xs text-white line-clamp-2 mt-0.5">{p.caption}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-20 text-[#A79EB8]">Carregando feed místico...</div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 4: MYSTRA LIVE — TRANSMISSÕES AO VIVO & PRESENTES ANIMADOS (Ref. Imagem 7)
+           =================================================================== */}
+        {section === 'lives' && (
+          <div className="p-4 md:p-6 max-w-6xl mx-auto">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+              <div>
+                <h2 className="text-2xl font-black text-[#F5D061] flex items-center gap-2">
+                  <Radio className="w-6 h-6 text-rose-500 animate-pulse" /> MYSTRA LIVE
+                </h2>
+                <p className="text-xs text-[#A79EB8]">
+                  Transmissões ao vivo em andamento com chat em tempo real, convidados e presentes virtuais animados.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                {lives.map((lv) => (
+                  <button
+                    key={lv.id}
+                    onClick={() => setSelectedLive(lv)}
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                      selectedLive?.id === lv.id
+                        ? 'bg-rose-600 text-white border-rose-400'
+                        : 'bg-[#110D1A] text-[#D1C7E0] border-white/15'
+                    }`}
+                  >
+                    🔴 {lv.host?.displayName?.replace(' [DEMO]', '')} ({lv.viewerCountCurrent})
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {selectedLive && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Player da Live */}
+                <div className="lg:col-span-7">
+                  <div className="relative aspect-[9/14] max-h-[680px] w-full rounded-[32px] overflow-hidden bg-black border-2 border-[#D4AF37]/50 shadow-2xl">
+                    <video
+                      key={selectedLive.id}
+                      src={selectedLive.playbackUrl}
+                      poster={selectedLive.thumbnailUrl}
+                      className="w-full h-full object-cover"
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                    />
+
+                    {/* Topo da Live */}
+                    <div className="absolute top-4 left-4 right-4 flex items-center justify-between">
+                      <div className="flex items-center gap-2 bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-full border border-[#D4AF37]/40">
+                        <span className="px-2 py-0.5 rounded-full bg-rose-600 text-white font-extrabold text-[10px] animate-pulse">
+                          AO VIVO
+                        </span>
+                        <span className="text-xs font-bold text-white flex items-center gap-1">
+                          <Eye className="w-3.5 h-3.5 text-[#F5D061]" /> {selectedLive.viewerCountCurrent} assistindo
+                        </span>
+                      </div>
+
+                      <div className="bg-black/70 backdrop-blur-md px-3 py-1.5 rounded-full border border-[#D4AF37]/40 text-xs font-bold text-[#F5D061]">
+                        🏆 {selectedLive.totalGiftsCoins} Moedas na Live
+                      </div>
+                    </div>
+
+                    {/* Informações do Host e Botão de Enviar Presente na Live */}
+                    <div className="absolute bottom-4 inset-x-4 bg-black/80 backdrop-blur-md p-4 rounded-2xl border border-[#D4AF37]/30 flex items-center justify-between">
+                      <div>
+                        <p className="text-xs text-[#F5D061] font-bold">{selectedLive.tradition}</p>
+                        <h3 className="text-sm font-extrabold text-white">{selectedLive.title}</h3>
+                        <p className="text-xs text-[#A79EB8]">Host: @{selectedLive.host?.username}</p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          setGiftModalTarget({
+                            receiverId: selectedLive.host.id,
+                            receiverName: selectedLive.host.displayName,
+                            liveStreamId: selectedLive.id,
+                          })
+                        }
+                        className="px-4 py-3 rounded-2xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs flex items-center gap-2 shadow-lg hover:scale-105 transition"
+                      >
+                        <Gift className="w-4 h-4" /> Enviar Presente
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Chat em Tempo Real da Live + Loja Rápida de Presentes (Tridente de Exu, Bode, Rosa, Dragão...) */}
+                <div className="lg:col-span-5 flex flex-col gap-4">
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-4 flex-1 flex flex-col justify-between min-h-[380px]">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#F5D061] border-b border-white/10 pb-2 mb-3">
+                        💬 Chat em Tempo Real — MYSTRA LIVE
+                      </h3>
+                      <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                        {selectedLive.chatMessages?.map((m: any) => (
+                          <div
+                            key={m.id}
+                            className={`p-2.5 rounded-xl text-xs ${
+                              m.isHighlighted
+                                ? 'bg-gradient-to-r from-[#2E1065] to-[#1C142B] border border-[#D4AF37] text-[#F5D061] font-semibold'
+                                : 'bg-[#1C142B] text-white'
+                            }`}
+                          >
+                            <span className="font-bold text-[#D4AF37] mr-1.5">{m.senderName}:</span>
+                            <span>{m.message}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <form onSubmit={handleSendLiveChat} className="mt-4 flex gap-2">
+                      <input
+                        type="text"
+                        value={liveChatInput}
+                        onChange={(e) => setLiveChatInput(e.target.value)}
+                        placeholder="Digite um comentário na live..."
+                        className="flex-1 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-xs text-white"
+                      />
+                      <button
+                        type="submit"
+                        className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-black font-bold text-xs flex items-center gap-1"
+                      >
+                        <Send className="w-3.5 h-3.5" /> Enviar
+                      </button>
+                    </form>
+                  </div>
+
+                  {/* Vitrine Instantânea de Presentes na Live */}
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/35 rounded-2xl p-4">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-xs font-extrabold uppercase tracking-wider text-[#F5D061]">
+                        🎁 Enviar Presente Instantâneo na Live
+                      </span>
+                      <span className="text-xs text-[#A79EB8]">
+                        Seu Saldo: <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} 🪙</strong>
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-60 overflow-y-auto p-1">
+                      {giftsCatalog.map((gift) => (
+                        <button
+                          key={gift.id}
+                          onClick={() => {
+                            setGiftModalTarget({
+                              receiverId: selectedLive.host.id,
+                              receiverName: selectedLive.host.displayName,
+                              liveStreamId: selectedLive.id,
+                            });
+                          }}
+                          className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/30 rounded-xl p-2 text-center transition group"
+                        >
+                          <div className="text-2xl group-hover:scale-125 transition">{gift.iconEmoji}</div>
+                          <p className="text-[10px] font-bold text-white truncate mt-1">{gift.name}</p>
+                          <p className="text-[10px] text-[#F5D061] font-extrabold">{gift.coinCost} 🪙</p>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 5: COMUNIDADES DE TODAS AS TRADIÇÕES (Ref. Imagem 6)
+           =================================================================== */}
+        {section === 'communities' && (
+          <div className="p-6 max-w-5xl mx-auto">
+            <div className="mb-6">
+              <h2 className="text-2xl font-black text-[#F5D061]">Comunidades MYSTRA</h2>
+              <p className="text-xs text-[#A79EB8]">
+                Espaços plurais de estudo, fé, filosofia e troca de saberes — sem discriminação ou privilégio entre vertentes.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {communities.map((comm) => (
+                <div
+                  key={comm.id}
+                  className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-[#D4AF37] transition"
+                >
+                  <div className="flex items-center gap-4">
+                    <div className="w-14 h-14 rounded-2xl bg-[#1C142B] border border-[#D4AF37]/40 flex items-center justify-center text-3xl shrink-0">
+                      {comm.iconEmoji}
+                    </div>
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-[#F5D061] font-bold">
+                        {comm.tradition}
+                      </span>
+                      <h3 className="text-base font-bold text-white">{comm.name}</h3>
+                      <p className="text-xs text-[#A79EB8] mt-0.5 line-clamp-2">{comm.description}</p>
+                      <p className="text-[11px] text-[#D4AF37] font-semibold mt-1">
+                        👥 {comm.membersCount.toLocaleString('pt-BR')} membros
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={async () => {
+                      if (!token) return setSection('auth');
+                      const res = await fetch(`${API_URL}/communities/${comm.id}/join`, {
+                        method: 'POST',
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      if (res.ok) {
+                        notify(`Você entrou em ${comm.name}!`);
+                        refreshPublicData();
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs shrink-0 hover:brightness-110"
+                  >
+                    Entrar
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 6: PÁGINAS DE TEMPLOS, TERREIROS, COVENS E ORDENS (Ref. Imagem 5)
+           =================================================================== */}
+        {section === 'temples' && (
+          <div className="p-6 max-w-5xl mx-auto">
+            <div className="flex flex-wrap gap-2 mb-6">
+              {spiritualCenters.map((center) => (
+                <button
+                  key={center.id}
+                  onClick={() => setSelectedCenter(center)}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                    selectedCenter?.id === center.id
+                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                      : 'bg-[#110D1A] text-white border-[#D4AF37]/30'
+                  }`}
+                >
+                  🏛️ {center.name.replace(' [DEMO]', '')}
+                </button>
+              ))}
+            </div>
+
+            {selectedCenter && (
+              <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-3xl overflow-hidden shadow-2xl">
+                <div className="h-56 w-full relative">
+                  <img
+                    src={selectedCenter.bannerUrl}
+                    alt={selectedCenter.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#110D1A] via-black/40 to-transparent" />
+                  <div className="absolute bottom-4 left-6 flex items-end gap-4">
+                    <img
+                      src={selectedCenter.avatarUrl}
+                      alt={selectedCenter.name}
+                      className="w-20 h-20 rounded-2xl border-2 border-[#D4AF37] object-cover shadow-xl"
+                    />
+                    <div>
+                      <span className="text-xs font-bold text-[#F5D061] uppercase tracking-wider">
+                        {selectedCenter.type} • {selectedCenter.tradition}
+                      </span>
+                      <h2 className="text-2xl font-black text-white flex items-center gap-2">
+                        {selectedCenter.name}
+                        {selectedCenter.isVerified && <CheckCircle2 className="w-5 h-5 text-[#D4AF37]" />}
+                      </h2>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="p-6">
+                  <div className="grid grid-cols-3 gap-4 max-w-md mb-6 bg-[#1C142B] p-4 rounded-2xl border border-[#D4AF37]/20 text-center">
+                    <div>
+                      <p className="text-lg font-black text-[#F5D061]">
+                        {selectedCenter.followersCount.toLocaleString('pt-BR')}
+                      </p>
+                      <p className="text-xs text-[#A79EB8]">Seguidores</p>
+                    </div>
+                    <div>
+                      <p className="text-lg font-black text-white">{selectedCenter.videosCount}</p>
+                      <p className="text-xs text-[#A79EB8]">Vídeos</p>
+                    </div>
+                    <div>
+                      <p className="text-lg font-black text-white">{selectedCenter.eventsCount}</p>
+                      <p className="text-xs text-[#A79EB8]">Eventos & Giras</p>
+                    </div>
+                  </div>
+
+                  <p className="text-sm text-[#D1C7E0] leading-relaxed mb-4">{selectedCenter.description}</p>
+
+                  <div className="flex flex-wrap gap-4 text-xs text-[#A79EB8] border-t border-white/10 pt-4">
+                    <span className="flex items-center gap-1.5 text-[#F5D061]">
+                      <MapPin className="w-4 h-4" /> {selectedCenter.address} ({selectedCenter.city} -{' '}
+                      {selectedCenter.state})
+                    </span>
+                    <span>📞 Contato: {selectedCenter.phone}</span>
+                    <span>📅 Fundado em: {selectedCenter.foundedYear}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 7: EVENTOS, GIRAS, RITUAIS, PALESTRAS E INGRESSOS (Ref. Imagem 8)
+           =================================================================== */}
+        {section === 'events' && (
+          <div className="p-6 max-w-5xl mx-auto">
+            <div className="mb-6">
+              <h2 className="text-2xl font-black text-[#F5D061]">Eventos, Giras, Sabás & Cursos</h2>
+              <p className="text-xs text-[#A79EB8]">
+                Participe de celebrações presenciais ou encontros online com emissão de ingresso digital na MYSTRA.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {events.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl overflow-hidden flex flex-col justify-between"
+                >
+                  <div>
+                    <img src={ev.bannerUrl} alt={ev.title} className="w-full h-44 object-cover" />
+                    <div className="p-5">
+                      <div className="flex items-center justify-between text-xs mb-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#2E1065] text-[#F5D061] font-bold">
+                          {ev.category} • {ev.tradition}
+                        </span>
+                        <span className="font-bold text-emerald-400">
+                          {ev.ticketPriceCents === 0
+                            ? 'Gratuito'
+                            : `R$ ${(ev.ticketPriceCents / 100).toFixed(2)}`}
+                        </span>
+                      </div>
+                      <h3 className="text-base font-extrabold text-white">{ev.title}</h3>
+                      <p className="text-xs text-[#A79EB8] mt-1">{ev.description}</p>
+                      <div className="mt-3 text-xs text-[#D1C7E0] space-y-1">
+                        <p>📍 {ev.locationName} ({ev.city} - {ev.state})</p>
+                        <p>🎟️ {ev.ticketsSold} / {ev.capacity} vagas preenchidas</p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-4 pt-0">
+                    <button
+                      onClick={async () => {
+                        if (!token) return setSection('auth');
+                        const res = await fetch(`${API_URL}/events/${ev.id}/ticket`, {
+                          method: 'POST',
+                          headers: { Authorization: `Bearer ${token}` },
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                          notify(
+                            'Ingresso Digital Emitido!',
+                            `Código QR: ${data.ticket.qrCodeToken}`
+                          );
+                          refreshAllData();
+                        }
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs"
+                    >
+                      {ev.ticketPriceCents === 0 ? 'Confirmar Presença Gratuita' : 'Comprar Ingresso Digital'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 8: MARKETPLACE, LIVROS, BARALHOS, BÚZIOS, CURSOS & CONSULTAS (Seções 8 e 10)
+           =================================================================== */}
+        {section === 'marketplace' && (
+          <div className="p-6 max-w-6xl mx-auto">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+              <div>
+                <h2 className="text-2xl font-black text-[#F5D061]">Marketplace & Consultas Oraculares</h2>
+                <p className="text-xs text-[#A79EB8]">
+                  Livros, Grimórios, Baralhos de Tarot, Búzios, Produtos Esotéricos, Cursos e Agendamento de Leituras.
+                </p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setMarketSubTab('products')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                    marketSubTab === 'products'
+                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                      : 'bg-[#110D1A] text-white border-white/15'
+                  }`}
+                >
+                  🛍️ Produtos, Livros & Cursos ({products.length})
+                </button>
+                <button
+                  onClick={() => setMarketSubTab('consultations')}
+                  className={`px-4 py-2 rounded-xl text-xs font-bold border ${
+                    marketSubTab === 'consultations'
+                      ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                      : 'bg-[#110D1A] text-white border-white/15'
+                  }`}
+                >
+                  🔮 Consultas, Tarot & Búzios ({services.length})
+                </button>
+              </div>
+            </div>
+
+            {marketSubTab === 'products' && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                {products.map((prod) => (
+                  <div
+                    key={prod.id}
+                    className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-[#D4AF37] transition"
+                  >
+                    <div>
+                      <img src={prod.imageUrl} alt={prod.title} className="w-full h-48 object-cover" />
+                      <div className="p-4">
+                        <div className="flex items-center justify-between text-[11px] text-[#F5D061] font-bold mb-1">
+                          <span>{prod.category}</span>
+                          <span>⭐ {prod.ratingAverage} ({prod.salesCount} vendas)</span>
+                        </div>
+                        <h3 className="text-sm font-extrabold text-white line-clamp-2">{prod.title}</h3>
+                        <p className="text-xs text-[#A79EB8] mt-1.5 line-clamp-3">{prod.description}</p>
+                        <p className="text-[11px] text-[#D1C7E0] mt-2">
+                          Vendedor: <strong>@{prod.seller?.username}</strong>
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="p-4 pt-0 flex items-center justify-between border-t border-white/5 mt-2">
+                      <div>
+                        <span className="text-[10px] text-[#A79EB8] block">Valor</span>
+                        <span className="text-lg font-black text-[#F5D061]">
+                          R$ {(prod.priceCents / 100).toFixed(2)}
+                        </span>
+                      </div>
+                      <button
+                        onClick={() => handleBuyMarketplaceProduct(prod)}
+                        className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs hover:brightness-110"
+                      >
+                        Comprar Agora
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {marketSubTab === 'consultations' && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                {services.map((srv) => (
+                  <div
+                    key={srv.id}
+                    className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-5 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center gap-3 mb-3">
+                        <img
+                          src={srv.host?.avatarUrl}
+                          alt={srv.host?.displayName}
+                          className="w-12 h-12 rounded-full border border-[#D4AF37] object-cover"
+                        />
+                        <div>
+                          <span className="text-[10px] uppercase text-[#F5D061] font-bold">{srv.category}</span>
+                          <h4 className="text-sm font-bold text-white">{srv.host?.displayName}</h4>
+                        </div>
+                      </div>
+                      <h3 className="text-base font-extrabold text-[#F5D061]">{srv.title}</h3>
+                      <p className="text-xs text-[#D1C7E0] mt-2 leading-relaxed">{srv.description}</p>
+                      <p className="text-xs text-[#A79EB8] mt-3">⏱️ Duração: {srv.durationMinutes} minutos (Vídeo Ao Vivo)</p>
+                    </div>
+
+                    <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between">
+                      <span className="text-lg font-black text-white">
+                        R$ {(srv.priceCents / 100).toFixed(2)}
+                      </span>
+                      <button
+                        onClick={() => handleBookConsultation(srv)}
+                        className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                      >
+                        Agendar Sessão
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 9: CRIAR PUBLICAÇÃO (VÍDEO, FOTO, CONTEÚDO PAGO) (Ref. Imagem 10)
+           =================================================================== */}
+        {section === 'publish' && (
+          <div className="p-6 max-w-2xl mx-auto">
+            <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-3xl p-6 shadow-2xl">
+              <h2 className="text-xl font-black text-[#F5D061] mb-1">Criar Publicação na MYSTRA</h2>
+              <p className="text-xs text-[#A79EB8] mb-5">
+                Publique vídeos curtos para o feed, fotos de rituais/estudos ou aulas exclusivas pagas para seus seguidores.
+              </p>
+
+              <form onSubmit={handlePublishPost} className="space-y-4">
+                <div>
+                  <label className="text-xs text-[#A79EB8] block mb-1">Legenda e #Hashtags</label>
+                  <textarea
+                    rows={4}
+                    value={pubCaption}
+                    onChange={(e) => setPubCaption(e.target.value)}
+                    placeholder="Compartilhe seu ensinamento, ponto cantado, tiragem de cartas ou reflexão espiritual..."
+                    className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl p-3 text-sm text-white"
+                    required
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Vertente / Tradição</label>
+                    <select
+                      value={pubTradition}
+                      onChange={(e) => setPubTradition(e.target.value)}
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                    >
+                      <option value="Umbanda & Candomblé">Umbanda & Candomblé</option>
+                      <option value="Quimbanda & Luciferianismo">Quimbanda & Luciferianismo</option>
+                      <option value="Bruxaria & Wicca">Bruxaria & Wicca</option>
+                      <option value="Ocultismo & Alta Magia">Ocultismo & Alta Magia</option>
+                      <option value="Cartomancia & Oráculos">Cartomancia & Oráculos</option>
+                      <option value="Universal">Universal / Espiritualismo</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Localização</label>
+                    <input
+                      type="text"
+                      value={pubLocation}
+                      onChange={(e) => setPubLocation(e.target.value)}
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Quem pode ver?</label>
+                    <select
+                      value={pubVisibility}
+                      onChange={(e) => setPubVisibility(e.target.value)}
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                    >
+                      <option value="PUBLIC">Público (Feed Geral)</option>
+                      <option value="SUBSCRIBERS_ONLY">Apenas Assinantes do Clube</option>
+                      <option value="PAY_PER_VIEW">Conteúdo Exclusivo Pago (Pay-Per-View)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">
+                      Preço de Desbloqueio Avulso (R$ — 0 para Gratuito)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.50"
+                      min="0"
+                      value={pubPriceReais}
+                      onChange={(e) => setPubPriceReais(e.target.value)}
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3 py-2.5 text-sm text-white"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-sm shadow-lg"
+                >
+                  Postar Agora no Feed MYSTRA
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 10: CARTEIRA DO CRIADOR, MOEDAS, EXTRATO E SAQUE PIX (Seção 9)
+           =================================================================== */}
+        {section === 'wallet' && (
+          <div className="p-6 max-w-6xl mx-auto space-y-6">
+            <div>
+              <h2 className="text-2xl font-black text-[#F5D061]">
+                Carteira Digital MYSTRA & Central de Recebíveis
+              </h2>
+              <p className="text-xs text-[#A79EB8]">
+                Controle transparente de Mystra Coins, Saldo Pendente (Garantia), Saldo Disponível e Saques via Pix.
+              </p>
+            </div>
+
+            {/* Cards de Saldo */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-5">
+                <p className="text-xs text-[#A79EB8] uppercase">Saldo de Moedas (Presentes)</p>
+                <p className="text-2xl font-black text-[#F5D061] mt-1">
+                  🪙 {walletData?.coinBalance || 0} Coins
+                </p>
+                <div className="flex gap-2 mt-3">
+                  <button
+                    onClick={() => handleBuyCoins(500)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#D4AF37] text-black font-bold text-xs"
+                  >
+                    +500 🪙 (R$ 50)
+                  </button>
+                  <button
+                    onClick={() => handleBuyCoins(1500)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#1C142B] border border-[#D4AF37] text-[#F5D061] font-bold text-xs"
+                  >
+                    +1.500 🪙
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-[#110D1A] border border-emerald-500/40 rounded-2xl p-5">
+                <p className="text-xs text-[#A79EB8] uppercase">Saldo Disponível p/ Saque Pix</p>
+                <p className="text-2xl font-black text-emerald-400 mt-1">
+                  R$ {((walletData?.availableBalanceCents || 0) / 100).toFixed(2)}
+                </p>
+                <p className="text-[11px] text-[#A79EB8] mt-2">
+                  Líquido já descontada a comissão da MYSTRA.
+                </p>
+              </div>
+
+              <div className="bg-[#110D1A] border border-amber-500/40 rounded-2xl p-5">
+                <p className="text-xs text-[#A79EB8] uppercase">Saldo Pendente (Prazo Segurança)</p>
+                <p className="text-2xl font-black text-amber-400 mt-1">
+                  R$ {((walletData?.pendingBalanceCents || 0) / 100).toFixed(2)}
+                </p>
+                <p className="text-[11px] text-[#A79EB8] mt-2">
+                  Em custódia preventiva contra estorno/chargeback.
+                </p>
+              </div>
+
+              <div className="bg-[#110D1A] border border-[#D4AF37]/25 rounded-2xl p-5">
+                <p className="text-xs text-[#A79EB8] uppercase">Total Acumulado Ganho</p>
+                <p className="text-2xl font-black text-white mt-1">
+                  R$ {((walletData?.totalEarnedCents || 0) / 100).toFixed(2)}
+                </p>
+                <p className="text-[11px] text-[#A79EB8] mt-2">
+                  Já sacado via Pix: R$ {((walletData?.totalWithdrawnCents || 0) / 100).toFixed(2)}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Solicitar Saque via Pix */}
+              <div className="lg:col-span-5 bg-[#110D1A] border border-[#D4AF37]/35 rounded-2xl p-5">
+                <h3 className="text-base font-bold text-[#F5D061] mb-3">
+                  ⚡ Solicitar Repasse / Saque via Pix
+                </h3>
+                <form onSubmit={handleRequestPixPayout} className="space-y-3">
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Valor do Saque (R$ — Mín. R$ 20,00)</label>
+                    <input
+                      type="number"
+                      step="1"
+                      min="20"
+                      value={payoutAmountReais}
+                      onChange={(e) => setPayoutAmountReais(e.target.value)}
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#A79EB8] block mb-1">Chave Pix de Mesma Titularidade (KYC)</label>
+                    <input
+                      type="text"
+                      value={payoutPixKey}
+                      onChange={(e) => setPayoutPixKey(e.target.value)}
+                      placeholder="CPF, CNPJ, E-mail ou Telefone"
+                      className="w-full bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2.5 text-sm text-white"
+                      required
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs"
+                  >
+                    Solicitar Transferência Pix
+                  </button>
+                </form>
+              </div>
+
+              {/* Extrato Detalhado (Ledger) */}
+              <div className="lg:col-span-7 bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-5">
+                <h3 className="text-base font-bold text-white mb-3">
+                  📜 Extrato de Transações e Divisão de Comissões
+                </h3>
+                <div className="space-y-2.5 max-h-80 overflow-y-auto pr-1">
+                  {walletTransactions.map((tx: any) => (
+                    <div
+                      key={tx.id}
+                      className="bg-[#1C142B] border border-white/10 rounded-xl p-3 flex items-center justify-between gap-3"
+                    >
+                      <div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061]">
+                          {tx.modality} • {tx.status}
+                        </span>
+                        <p className="text-xs font-bold text-white mt-1">{tx.description}</p>
+                        <p className="text-[11px] text-[#A79EB8]">
+                          Bruto: R$ {(tx.grossAmountCents / 100).toFixed(2)} | Comissão MYSTRA (
+                          {(tx.appliedPercentageBps / 100).toFixed(1)}%): R${' '}
+                          {(tx.platformCommissionCents / 100).toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-extrabold text-emerald-400">
+                          Líquido: R$ {(tx.creatorNetAmountCents / 100).toFixed(2)}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 11: MENSAGENS PRIVADAS E NOTIFICAÇÕES (Ref. Imagens 9 e 15)
+           =================================================================== */}
+        {section === 'messages' && (
+          <div className="p-6 max-w-4xl mx-auto">
+            <div className="bg-[#110D1A] border border-[#D4AF37]/35 rounded-3xl p-6">
+              <h2 className="text-xl font-black text-[#F5D061] mb-4">Mensagens Privadas</h2>
+              <div className="space-y-3 mb-5 max-h-96 overflow-y-auto">
+                {messages.map((m) => (
+                  <div key={m.id} className="bg-[#1C142B] border border-white/10 rounded-2xl p-4 flex items-start gap-3">
+                    <img
+                      src={
+                        m.sender?.avatarUrl ||
+                        'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100'
+                      }
+                      alt={m.sender?.displayName}
+                      className="w-10 h-10 rounded-full object-cover border border-[#D4AF37]"
+                    />
+                    <div className="flex-1">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-[#F5D061]">
+                          {m.sender?.displayName} (@{m.sender?.username})
+                        </span>
+                        <span className="text-[10px] text-[#A79EB8]">Mensagem Direta</span>
+                      </div>
+                      <p className="text-sm text-white mt-1">{m.content}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!token || !newMessageText.trim() || !posts[0]) return;
+                  const res = await fetch(`${API_URL}/messages`, {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                      receiverId: posts[0].author.id,
+                      content: newMessageText,
+                    }),
+                  });
+                  if (res.ok) {
+                    setNewMessageText('');
+                    notify('Mensagem privada enviada!');
+                    refreshAllData();
+                  }
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={newMessageText}
+                  onChange={(e) => setNewMessageText(e.target.value)}
+                  placeholder="Escreva uma mensagem direta..."
+                  className="flex-1 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-4 py-3 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  className="px-5 py-3 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                >
+                  Enviar
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {section === 'notifications' && (
+          <div className="p-6 max-w-4xl mx-auto">
+            <div className="bg-[#110D1A] border border-[#D4AF37]/35 rounded-3xl p-6">
+              <h2 className="text-xl font-black text-[#F5D061] mb-4">Central de Notificações</h2>
+              <div className="space-y-3">
+                {notifications.map((n) => (
+                  <div
+                    key={n.id}
+                    className="bg-[#1C142B] border border-[#D4AF37]/25 rounded-2xl p-4 flex items-center justify-between"
+                  >
+                    <div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061]">
+                        {n.type}
+                      </span>
+                      <h4 className="text-sm font-bold text-white mt-1">{n.title}</h4>
+                      <p className="text-xs text-[#D1C7E0]">{n.body}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 12: PERFIL DO CRIADOR & PLANOS DE ASSINATURA (Ref. Imagens 4 e 11)
+           =================================================================== */}
+        {section === 'profile' && currentUser && (
+          <div className="p-6 max-w-5xl mx-auto space-y-6">
+            <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-3xl p-6 flex flex-col md:flex-row items-center gap-6">
+              <img
+                src={currentUser.avatarUrl}
+                alt={currentUser.displayName}
+                className="w-24 h-24 rounded-full border-2 border-[#D4AF37] object-cover"
+              />
+              <div className="flex-1 text-center md:text-left">
+                <div className="flex items-center justify-center md:justify-start gap-2">
+                  <h2 className="text-2xl font-black text-white">{currentUser.displayName}</h2>
+                  {currentUser.isVerified && <CheckCircle2 className="w-5 h-5 text-[#D4AF37]" />}
+                </div>
+                <p className="text-sm text-[#F5D061] font-semibold">
+                  @{currentUser.username} • {currentUser.tradition}
+                </p>
+                <p className="text-xs text-[#D1C7E0] mt-2 max-w-xl">{currentUser.bio}</p>
+              </div>
+            </div>
+
+            {/* Planos de Assinatura (Inspirado na Tela 11 da imagem de referência, mas sem cobrar do criador para começar!) */}
+            <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-3xl p-6">
+              <h3 className="text-lg font-black text-[#F5D061] mb-1">
+                Clubes de Assinatura de Criadores & Contas MYSTRA
+              </h3>
+              <p className="text-xs text-[#A79EB8] mb-5">
+                Conforme a regra da MYSTRA: criar conta, publicar vídeos e fazer lives é 100% gratuito. Criadores podem oferecer clubes de assinatura para seus seguidores.
+              </p>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="bg-[#1C142B] border border-white/15 rounded-2xl p-5 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-[#A79EB8]">Conta Pública & Criador Base</span>
+                    <h4 className="text-2xl font-black text-white mt-1">R$ 0,00 / mês</h4>
+                    <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
+                      <li>✓ Assistir vídeos, lives e participar de comunidades</li>
+                      <li>✓ Publicar vídeos e realizar MYSTRA LIVE gratuitamente</li>
+                      <li>✓ Receber presentes virtuais e vender no Marketplace</li>
+                    </ul>
+                  </div>
+                  <div className="mt-5 py-2.5 text-center rounded-xl bg-emerald-950/60 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
+                    Plano Base Sempre Gratuito
+                  </div>
+                </div>
+
+                <div className="bg-[#1C142B] border border-[#D4AF37]/50 rounded-2xl p-5 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-[#F5D061]">Clube Filhos de Fé (Assinatura de Seguidor)</span>
+                    <h4 className="text-2xl font-black text-[#F5D061] mt-1">R$ 19,90 / mês</h4>
+                    <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
+                      <li>✓ Vídeos exclusivos de estudos semanais</li>
+                      <li>✓ Insígnia dourada no chat da MYSTRA LIVE</li>
+                      <li>✓ Comunidade fechada de iniciados</li>
+                    </ul>
+                  </div>
+                  <button
+                    onClick={() => notify('Assinatura ativada!', 'Comissão da MYSTRA calculada automaticamente.')}
+                    className="mt-5 w-full py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                  >
+                    Assinar Clube do Criador
+                  </button>
+                </div>
+
+                <div className="bg-gradient-to-b from-[#2E1065]/60 to-[#1C142B] border-2 border-[#D4AF37] rounded-2xl p-5 flex flex-col justify-between">
+                  <div>
+                    <span className="text-xs font-bold text-[#F5D061]">Círculo Iniciático Grimório Noctis</span>
+                    <h4 className="text-2xl font-black text-white mt-1">R$ 29,90 / mês</h4>
+                    <ul className="text-xs text-[#D1C7E0] space-y-2 mt-4">
+                      <li>✓ Acesso a todas as aulas e PDFs exclusivos</li>
+                      <li>✓ Lives fechadas em todas as Luas Cheias</li>
+                      <li>✓ Prioridade na agenda de Tarot e Búzios</li>
+                    </ul>
+                  </div>
+                  <button
+                    onClick={() => notify('Assinatura VIP ativada!')}
+                    className="mt-5 w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold text-xs"
+                  >
+                    Assinar Círculo Iniciático
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 13: PAINEL ADMINISTRATIVO MASTER — PROPRIETÁRIO (Ref. Imagem 13 + Seções 9 e 11)
+           =================================================================== */}
+        {section === 'admin' && (
+          <div className="p-6 max-w-6xl mx-auto space-y-6">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-[#D4AF37]/30 pb-4">
+              <div>
+                <span className="text-[11px] font-extrabold uppercase tracking-widest text-[#F5D061]">
+                  Governança & Controle Financeiro Centralizado
+                </span>
+                <h2 className="text-2xl font-black text-white">Painel Administrativo Master — MYSTRA</h2>
+              </div>
+
+              {adminData ? (
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'overview', label: '📊 Dashboard Geral' },
+                    { id: 'commissions', label: '⚙️ Configurar Comissões (Dinâmico)' },
+                    { id: 'payouts', label: '💸 Saques Pix & Repasses' },
+                    { id: 'moderation', label: '🛡️ Denúncias & Moderação' },
+                    { id: 'audit', label: '🔒 Logs de Auditoria' },
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      onClick={() => setAdminTab(t.id as any)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition ${
+                        adminTab === t.id
+                          ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                          : 'bg-[#110D1A] text-[#D1C7E0] border-white/15 hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <button
+                  onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
+                  className="px-4 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                >
+                  Alternar para Conta Proprietário (OWNER)
+                </button>
+              )}
+            </div>
+
+            {!adminData ? (
+              <div className="bg-[#110D1A] border border-red-500/40 rounded-2xl p-8 text-center">
+                <Lock className="w-10 h-10 text-[#D4AF37] mx-auto mb-3" />
+                <h3 className="text-lg font-bold text-white">Acesso Restrito a Administradores Autorizados (RBAC)</h3>
+                <p className="text-xs text-[#A79EB8] mt-1 mb-4">
+                  Sua conta atual ({currentUser?.role}) não possui privilégios administrativos. Clique abaixo para entrar como Proprietário.
+                </p>
+                <button
+                  onClick={() => handleQuickSwitchAccount('admin@mystra.app')}
+                  className="px-5 py-2.5 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                >
+                  Entrar como Proprietário (admin@mystra.app)
+                </button>
+              </div>
+            ) : (
+              <>
+                {adminTab === 'overview' && (
+                  <div className="space-y-6">
+                    {/* KPIs Principais (Separando Receita Própria da MYSTRA vs. Saldo de Criadores) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      <div className="bg-gradient-to-br from-[#2E1065] to-[#110D1A] border-2 border-[#D4AF37] rounded-2xl p-5">
+                        <p className="text-xs text-[#F5D061] font-bold uppercase">
+                          Receita Própria da MYSTRA
+                        </p>
+                        <p className="text-2xl font-black text-white mt-1">
+                          R$ {(adminData.kpis.mystraNetRevenueCents / 100).toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-emerald-400 mt-1">
+                          ↑ +{adminData.kpis.monthlyGrowthPercent}% este mês (Comissões + Ads)
+                        </p>
+                      </div>
+
+                      <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-5">
+                        <p className="text-xs text-[#A79EB8] uppercase">Volume Bruto Transacionado (GMV)</p>
+                        <p className="text-2xl font-black text-[#F5D061] mt-1">
+                          R$ {(adminData.kpis.grossVolumeCents / 100).toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-[#A79EB8] mt-1">
+                          Taxas PSP externas: R$ {(adminData.kpis.gatewayFeesCents / 100).toFixed(2)}
+                        </p>
+                      </div>
+
+                      <div className="bg-[#110D1A] border border-emerald-500/30 rounded-2xl p-5">
+                        <p className="text-xs text-[#A79EB8] uppercase">Valores Devidos aos Criadores</p>
+                        <p className="text-2xl font-black text-emerald-400 mt-1">
+                          R${' '}
+                          {(
+                            (adminData.kpis.totalCreatorAvailableCents +
+                              adminData.kpis.totalCreatorPendingCents) /
+                            100
+                          ).toFixed(2)}
+                        </p>
+                        <p className="text-[11px] text-[#A79EB8] mt-1">
+                          Saques pendentes: R$ {(adminData.kpis.pendingPayoutsCents / 100).toFixed(2)}
+                        </p>
+                      </div>
+
+                      <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-5">
+                        <p className="text-xs text-[#A79EB8] uppercase">Comunidade & Audiência Ao Vivo</p>
+                        <p className="text-2xl font-black text-white mt-1">
+                          {adminData.kpis.simultaneousLiveAudience.toLocaleString('pt-BR')} em Lives
+                        </p>
+                        <p className="text-[11px] text-[#F5D061] mt-1">
+                          {adminData.kpis.totalUsers} contas • {adminData.kpis.totalCreators} criadores •{' '}
+                          {adminData.kpis.totalViews.toLocaleString('pt-BR')} views
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Últimas Transações Conciliadas */}
+                    <div className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-5">
+                      <h3 className="text-sm font-bold text-[#F5D061] mb-3">
+                        Conciliação Financeira em Tempo Real (Todas as Modalidades)
+                      </h3>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead>
+                            <tr className="border-b border-white/10 text-[#A79EB8]">
+                              <th className="py-2">Modalidade</th>
+                              <th className="py-2">Descrição</th>
+                              <th className="py-2">Valor Bruto</th>
+                              <th className="py-2">% Aplicada</th>
+                              <th className="py-2 text-[#F5D061]">Receita MYSTRA</th>
+                              <th className="py-2 text-emerald-400">Líquido Criador</th>
+                              <th className="py-2">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-white/5">
+                            {adminData.recentTransactions.map((tx: any) => (
+                              <tr key={tx.id}>
+                                <td className="py-2.5 font-bold text-[#F5D061]">{tx.modality}</td>
+                                <td className="py-2.5 text-white">{tx.description}</td>
+                                <td className="py-2.5">R$ {(tx.grossAmountCents / 100).toFixed(2)}</td>
+                                <td className="py-2.5">{(tx.appliedPercentageBps / 100).toFixed(2)}%</td>
+                                <td className="py-2.5 font-bold text-[#F5D061]">
+                                  R$ {(tx.platformCommissionCents / 100).toFixed(2)}
+                                </td>
+                                <td className="py-2.5 font-bold text-emerald-400">
+                                  R$ {(tx.creatorNetAmountCents / 100).toFixed(2)}
+                                </td>
+                                <td className="py-2.5">
+                                  <span className="px-2 py-0.5 rounded bg-[#1C142B] border border-white/10">
+                                    {tx.status}
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE CONFIGURAÇÃO INDIVIDUAL DE COMISSÕES (SEM FIXAR 16%!) */}
+                {adminTab === 'commissions' && (
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6">
+                    <div className="mb-4">
+                      <h3 className="text-lg font-black text-[#F5D061]">
+                        ⚙️ Configuração Dinâmica de Comissões da MYSTRA (Sem Fixar 16%)
+                      </h3>
+                      <p className="text-xs text-[#A79EB8]">
+                        Altere a qualquer momento a comissão percentual (%) e a taxa fixa (R$) de cada modalidade comercial sem alterar uma linha de código-fonte.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      {adminData.commissionRules.map((rule: any) => {
+                        const isEditing = editingRuleId === rule.id;
+                        return (
+                          <div
+                            key={rule.id}
+                            className="bg-[#1C142B] border border-[#D4AF37]/30 rounded-2xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                          >
+                            <div>
+                              <span className="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#2E1065] text-[#F5D061] border border-[#D4AF37]/40">
+                                Modalidade: {rule.modality}
+                              </span>
+                              <h4 className="text-sm font-bold text-white mt-1.5">{rule.name}</h4>
+                              <p className="text-xs text-[#A79EB8]">
+                                Prazo de segurança antifraude (Escrow): {rule.escrowDays} dias
+                              </p>
+                            </div>
+
+                            {isEditing ? (
+                              <div className="flex flex-wrap items-center gap-2">
+                                <div>
+                                  <label className="text-[10px] text-[#A79EB8] block">Comissão (%)</label>
+                                  <input
+                                    type="number"
+                                    step="0.5"
+                                    value={editingPercent}
+                                    onChange={(e) => setEditingPercent(e.target.value)}
+                                    className="w-24 bg-[#110D1A] border border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="text-[10px] text-[#A79EB8] block">Taxa Fixa (R$)</label>
+                                  <input
+                                    type="number"
+                                    step="0.50"
+                                    value={editingFixedReais}
+                                    onChange={(e) => setEditingFixedReais(e.target.value)}
+                                    className="w-24 bg-[#110D1A] border border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                  />
+                                </div>
+                                <button
+                                  onClick={() => handleUpdateCommissionRule(rule.id)}
+                                  className="px-4 py-2 rounded-xl bg-emerald-500 text-black font-extrabold text-xs mt-3"
+                                >
+                                  Salvar Regra
+                                </button>
+                                <button
+                                  onClick={() => setEditingRuleId(null)}
+                                  className="px-3 py-2 rounded-xl bg-white/10 text-white text-xs mt-3"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-4">
+                                <div className="text-right">
+                                  <p className="text-lg font-black text-[#F5D061]">
+                                    {(rule.percentageBps / 100).toFixed(2)}%
+                                    {rule.fixedFeeCents > 0 &&
+                                      ` + R$ ${(rule.fixedFeeCents / 100).toFixed(2)}`}
+                                  </p>
+                                  <p className="text-[10px] text-[#A79EB8]">Comissão MYSTRA ativa</p>
+                                </div>
+                                <button
+                                  onClick={() => {
+                                    setEditingRuleId(rule.id);
+                                    setEditingPercent((rule.percentageBps / 100).toString());
+                                    setEditingFixedReais((rule.fixedFeeCents / 100).toString());
+                                  }}
+                                  className="px-4 py-2 rounded-xl bg-[#D4AF37] text-black font-extrabold text-xs"
+                                >
+                                  Ajustar Taxa
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE GESTÃO DE SAQUES PIX */}
+                {adminTab === 'payouts' && (
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6">
+                    <h3 className="text-lg font-black text-[#F5D061] mb-4">
+                      💸 Solicitações de Saque via Pix dos Criadores e Vendedores
+                    </h3>
+                    <div className="space-y-3">
+                      {adminData.payoutRequests.map((p: any) => (
+                        <div
+                          key={p.id}
+                          className="bg-[#1C142B] border border-white/10 rounded-xl p-4 flex items-center justify-between"
+                        >
+                          <div>
+                            <span className="text-xs font-bold text-[#F5D061]">
+                              Chave Pix ({p.pixKeyType}): {p.pixKey}
+                            </span>
+                            <p className="text-lg font-black text-white mt-0.5">
+                              R$ {(p.netPayoutCents / 100).toFixed(2)}
+                            </p>
+                            <p className="text-xs text-[#A79EB8]">Status: {p.status}</p>
+                          </div>
+                          {p.status === 'REQUESTED' && (
+                            <div className="flex gap-2">
+                              <button
+                                onClick={() => handleProcessAdminPayout(p.id, 'APPROVE')}
+                                className="px-4 py-2 rounded-xl bg-emerald-500 text-black font-extrabold text-xs"
+                              >
+                                Aprovar e Enviar Pix
+                              </button>
+                              <button
+                                onClick={() => handleProcessAdminPayout(p.id, 'REJECT')}
+                                className="px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs"
+                              >
+                                Rejeitar
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE MODERAÇÃO E DENÚNCIAS */}
+                {adminTab === 'moderation' && (
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6">
+                    <h3 className="text-lg font-black text-[#F5D061] mb-4">
+                      🛡️ Fila de Denúncias e Moderação Humana (Com Justificativa Obrigatória)
+                    </h3>
+                    <div className="space-y-3">
+                      {adminData.moderationReports.map((rep: any) => (
+                        <div key={rep.id} className="bg-[#1C142B] border border-white/10 rounded-xl p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold text-rose-400">
+                              Motivo: {rep.reasonCategory} • Alvo: {rep.targetType}
+                            </span>
+                            <span className="text-xs px-2 py-0.5 rounded bg-black/50 text-[#F5D061]">
+                              {rep.status}
+                            </span>
+                          </div>
+                          <p className="text-sm text-white mt-2">{rep.description}</p>
+                          {rep.decisionNotes && (
+                            <p className="text-xs text-emerald-400 mt-2">
+                              Decisão Fundamentada: {rep.decisionNotes}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE LOGS DE AUDITORIA */}
+                {adminTab === 'audit' && (
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6">
+                    <h3 className="text-lg font-black text-[#F5D061] mb-4">
+                      🔒 Logs de Auditoria Imutáveis (Operações Administrativas e Financeiras)
+                    </h3>
+                    <div className="space-y-2">
+                      {adminData.auditLogs.map((log: any) => (
+                        <div key={log.id} className="bg-[#1C142B] p-3 rounded-xl text-xs border border-white/5">
+                          <div className="flex justify-between text-[#F5D061] font-bold">
+                            <span>
+                              Ação: {log.action} ({log.entityType})
+                            </span>
+                            <span>Operador: @{log.actor?.username} ({log.actorRole})</span>
+                          </div>
+                          {log.newValue && (
+                            <p className="text-[11px] text-[#A79EB8] mt-1 font-mono break-all">
+                              Registro: {log.newValue}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ===================================================================
+            TELA 14: OS 14 DOCUMENTOS JURÍDICOS E DIRETRIZES DA COMUNIDADE (Seção 12)
+           =================================================================== */}
+        {section === 'legal' && (
+          <div className="p-6 max-w-5xl mx-auto space-y-4">
+            <div className="mb-4">
+              <h2 className="text-2xl font-black text-[#F5D061]">
+                Central Jurídica, Políticas e Regras de Uso — MYSTRA
+              </h2>
+              <p className="text-xs text-[#A79EB8]">
+                Documentação completa em português brasileiro, alinhada à LGPD, Marco Civil da Internet, CDC, ECA e proteção universal à liberdade de crença.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {[
+                {
+                  num: '01',
+                  title: 'Termos de Uso da Plataforma MYSTRA',
+                  summary:
+                    'Regras gerais de elegibilidade, neutralidade espiritual entre todas as vertentes, contas públicas gratuitas e contas de criador sem mensalidade obrigatória.',
+                },
+                {
+                  num: '02',
+                  title: 'Política de Privacidade e Proteção de Dados (LGPD)',
+                  summary:
+                    'Tratamento ético de dados pessoais e proteção especial de dados sensíveis de convicção religiosa (Art. 11 da Lei 13.709/2018), com direito de exportação e exclusão.',
+                },
+                {
+                  num: '03',
+                  title: 'Política de Cookies e Sessões Seguras',
+                  summary:
+                    'Uso de cookies estritamente necessários para autenticação segura, proteção CSRF, antifraude e desempenho de streaming.',
+                },
+                {
+                  num: '04',
+                  title: 'Diretrizes da Comunidade (Respeito Universal)',
+                  summary:
+                    'Proibição rigorosa de intolerância religiosa (Lei 7.716/89), ameaças, extorsão espiritual, exploração de vulneráveis e falsas promessas médicas.',
+                },
+                {
+                  num: '05',
+                  title: 'Política de Conteúdo (Vídeos, Fotos e Lives)',
+                  summary:
+                    'Direitos autorais, autenticidade de transmissões ao vivo e classificação indicativa para temas complexos de ocultismo e rituais.',
+                },
+                {
+                  num: '06',
+                  title: 'Política de Monetização 360°',
+                  summary:
+                    'Regras de participação em Presentes Virtuais, Lives Pagas, Clubes de Assinatura, Conteúdos Exclusivos, Marketplace, Cursos, Consultas e Patrocínios.',
+                },
+                {
+                  num: '07',
+                  title: 'Política de Pagamentos, Comissões e Repasses Pix',
+                  summary:
+                    'Processamento centralizado via Split de Pagamento homologado, separação entre Saldo Pendente e Saldo Disponível e repasses via Pix titular.',
+                },
+                {
+                  num: '08',
+                  title: 'Política de Marketplace',
+                  summary:
+                    'Normas para comercialização de livros, baralhos, búzios, artesanatos e cursos, com vedação a itens ilícitos ou proibidos pela ANVISA/IBAMA.',
+                },
+                {
+                  num: '09',
+                  title: 'Política de Publicidade e Patrocínios (Mystra Ads)',
+                  summary:
+                    'Identificação obrigatória de conteúdos patrocinados conforme normas do CONAR e CDC e intermediação segura de campanhas de marcas.',
+                },
+                {
+                  num: '10',
+                  title: 'Política de Denúncias, Moderação Humana e Recurso',
+                  summary:
+                    'Fluxo transparente de denúncia, análise humana obrigatória, notificação fundamentada da decisão e direito de apelação/recurso.',
+                },
+                {
+                  num: '11',
+                  title: 'Política de Proteção de Menores (ECA)',
+                  summary:
+                    'Tolerância zero absoluta contra qualquer risco a menores, exigência de 18+ anos para monetização, KYC e compras financeiras.',
+                },
+                {
+                  num: '12',
+                  title: 'Política de Reembolsos, Estornos e Cancelamentos (CDC)',
+                  summary:
+                    'Respeito ao direito de arrependimento de 7 dias (Art. 49 do CDC), regras de consumo de moedas virtuais e tratamento de chargebacks.',
+                },
+                {
+                  num: '13',
+                  title: 'Regras para Criadores de Conteúdo',
+                  summary:
+                    'Boas práticas de produção, vedação à lavagem de moedas/auto-envio fraudulento e transparência de informes financeiros.',
+                },
+                {
+                  num: '14',
+                  title: 'Regras para Vendedores e Oraculistas',
+                  summary:
+                    'Fidelidade de catálogo, código de rastreio obrigatório para envios físicos e pontualidade em agendamentos de Tarot, Búzios e Consultas.',
+                },
+              ].map((doc) => (
+                <div
+                  key={doc.num}
+                  className="bg-[#110D1A] border border-[#D4AF37]/30 rounded-2xl p-4 hover:border-[#D4AF37] transition"
+                >
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded bg-[#2E1065] text-[#F5D061]">
+                    DOCUMENTO OFICIAL #{doc.num}
+                  </span>
+                  <h3 className="text-sm font-extrabold text-white mt-2">{doc.title}</h3>
+                  <p className="text-xs text-[#A79EB8] mt-1 leading-relaxed">{doc.summary}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* MODAL GLOBAL DA LOJA DE PRESENTES VIRTUAIS (ROSA, TRIDENTE DE EXU, BODE, DRAGÃO, PORTAL...) */}
+      {giftModalTarget && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#110D1A] border-2 border-[#D4AF37] rounded-3xl max-w-2xl w-full p-6 shadow-[0_0_80px_rgba(212,175,55,0.35)]">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+              <div>
+                <h3 className="text-lg font-black text-[#F5D061]">
+                  🎁 Enviar Presente Místico para {giftModalTarget.receiverName}
+                </h3>
+                <p className="text-xs text-[#A79EB8]">
+                  Seu saldo atual:{' '}
+                  <strong className="text-[#F5D061]">{walletData?.coinBalance || 0} Mystra Coins 🪙</strong>
+                </p>
+              </div>
+              <button
+                onClick={() => setGiftModalTarget(null)}
+                className="px-3 py-1 rounded-lg bg-white/10 text-xs text-white hover:bg-white/20"
+              >
+                Fechar ✕
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-96 overflow-y-auto p-1">
+              {giftsCatalog.map((gift) => (
+                <button
+                  key={gift.id}
+                  onClick={() => handleSendGift(gift)}
+                  className="bg-[#1C142B] hover:bg-[#2E1065] border border-[#D4AF37]/40 rounded-2xl p-3 flex flex-col items-center text-center transition group"
+                >
+                  <span className="text-4xl group-hover:scale-125 transition">{gift.iconEmoji}</span>
+                  <span className="text-xs font-extrabold text-white mt-2">{gift.name}</span>
+                  <span className="text-[10px] text-[#A79EB8] line-clamp-1">{gift.traditionCategory}</span>
+                  <span className="mt-2 px-3 py-1 rounded-full bg-[#D4AF37] text-black font-black text-xs">
+                    {gift.coinCost} 🪙 (R$ {(gift.baseValueCents / 100).toFixed(2)})
+                  </span>
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+              <span className="text-[#A79EB8]">Precisa de mais moedas para enviar presentes especiais?</span>
+              <button
+                onClick={() => handleBuyCoins(1000)}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#D4AF37] to-[#F5D061] text-black font-extrabold"
+              >
+                + Recarregar 1.000 Mystra Coins via Pix
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
