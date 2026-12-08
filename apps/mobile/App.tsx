@@ -36,6 +36,27 @@ function normalizeApiUrl(raw?: string): string {
   return base.endsWith('/api') ? base : `${base}/api`;
 }
 const API_BASE = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL);
+
+async function fetchJsonWithTimeout(url: string, options: RequestInit = {}, timeoutMs = 25000): Promise<any> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    const text = await res.text();
+    let parsed: any = {};
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      parsed = { error: text };
+    }
+    if (!res.ok) {
+      throw new Error(parsed?.error || `HTTP ${res.status}`);
+    }
+    return parsed;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const GOOGLE_CLIENT_ID =
   process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ||
   '890925026078-jg6e84djaj6stjr3t1q95bttaqr74d7q.apps.googleusercontent.com';
@@ -120,6 +141,9 @@ export default function MystraMobileApp() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [connectionState, setConnectionState] = useState<'connecting' | 'waking' | 'online' | 'error'>('connecting');
+  const [connectionMessage, setConnectionMessage] = useState<string>('Conectando ao servidor MYSTRA...');
+  const [showSlowNotice, setShowSlowNotice] = useState<boolean>(false);
 
   // Dados da plataforma
   const [posts, setPosts] = useState<any[]>([]);
@@ -190,23 +214,62 @@ export default function MystraMobileApp() {
     }
   }, [googleResponse]);
 
-  async function loadPublicData() {
+  async function loadPublicData(isManualRetry = false) {
+    if (isManualRetry) {
+      setConnectionState('connecting');
+      setConnectionMessage('Reconectando ao servidor MYSTRA...');
+    }
+    const slowTimer = setTimeout(() => {
+      setShowSlowNotice(true);
+      setConnectionState((prev) => (prev === 'online' ? prev : 'waking'));
+      setConnectionMessage('Acordando servidor na nuvem... A 1ª conexão pode levar até 60s.');
+    }, 4500);
+
     try {
-      const [feedRes, livesRes, giftsRes, marketRes, commRes] = await Promise.all([
-        fetch(`${API_BASE}/feed`).then((r) => r.json()),
-        fetch(`${API_BASE}/lives`).then((r) => r.json()),
-        fetch(`${API_BASE}/gifts`).then((r) => r.json()),
-        fetch(`${API_BASE}/marketplace/products`).then((r) => r.json()),
-        fetch(`${API_BASE}/communities`).then((r) => r.json()),
+      let feedRes: any = null;
+      const maxAttempts = 4;
+      for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+          if (attempt > 1) {
+            setConnectionState('waking');
+            setConnectionMessage(`Acordando servidor MYSTRA (tentativa ${attempt}/${maxAttempts})...`);
+          }
+          // Primeiro acorda o servidor com /feed (mais leve que 5 chamadas simultâneas no boot)
+          feedRes = await fetchJsonWithTimeout(`${API_BASE}/feed`, {}, 25000);
+          break;
+        } catch (err) {
+          if (attempt === maxAttempts) {
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 2000));
+        }
+      }
+
+      if (feedRes?.posts) {
+        setPosts(feedRes.posts);
+      }
+      setConnectionState('online');
+      setConnectionMessage('Conectado à MYSTRA');
+      setShowSlowNotice(false);
+      setLoading(false);
+
+      // Carrega os demais módulos em paralelo sem travar a abertura do Feed
+      const [livesR, giftsR, marketR, commR] = await Promise.allSettled([
+        fetchJsonWithTimeout(`${API_BASE}/lives`, {}, 20000),
+        fetchJsonWithTimeout(`${API_BASE}/gifts`, {}, 20000),
+        fetchJsonWithTimeout(`${API_BASE}/marketplace/products`, {}, 20000),
+        fetchJsonWithTimeout(`${API_BASE}/communities`, {}, 20000),
       ]);
-      setPosts(feedRes.posts || []);
-      setLives(livesRes.lives || []);
-      setGifts(giftsRes.gifts || []);
-      setProducts(marketRes.products || []);
-      setCommunities(commRes.communities || []);
+      if (livesR.status === 'fulfilled') setLives(livesR.value.lives || []);
+      if (giftsR.status === 'fulfilled') setGifts(giftsR.value.gifts || []);
+      if (marketR.status === 'fulfilled') setProducts(marketR.value.products || []);
+      if (commR.status === 'fulfilled') setCommunities(commR.value.communities || []);
     } catch (err) {
-      console.warn('Aguardando conexão com API MYSTRA:', err);
+      console.warn('Falha ao conectar com API MYSTRA:', err);
+      setConnectionState('error');
+      setConnectionMessage('Não foi possível conectar ao servidor agora.');
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
       setRefreshing(false);
     }
@@ -619,12 +682,45 @@ export default function MystraMobileApp() {
       </View>
 
       {/* CONTEÚDO PRINCIPAL */}
+      {connectionState === 'error' && !loading && (
+        <TouchableOpacity
+          style={styles.offlineBanner}
+          onPress={() => {
+            setLoading(true);
+            loadPublicData(true);
+          }}
+        >
+          <Ionicons name="cloud-offline-outline" size={16} color="#F5D061" />
+          <Text style={styles.offlineBannerText}>
+            Servidor offline ou iniciando. Toque aqui para reconectar.
+          </Text>
+        </TouchableOpacity>
+      )}
       {loading ? (
         <View style={styles.loaderCenter}>
           <Image source={MYSTRA_LOGO} style={styles.splashLogo} />
           <Text style={styles.splashTitle}>MYSTRA</Text>
           <ActivityIndicator color="#D4AF37" size="large" style={{ marginTop: 18 }} />
-          <Text style={styles.loaderHint}>Conectando ao servidor místico...</Text>
+          <Text style={[styles.loaderHint, { textAlign: 'center' }]}>{connectionMessage}</Text>
+          {showSlowNotice && (
+            <View style={{ marginTop: 22, gap: 10, alignItems: 'center' }}>
+              <TouchableOpacity
+                style={styles.goldButtonSmall}
+                onPress={() => loadPublicData(true)}
+              >
+                <Ionicons name="refresh-outline" size={15} color="#06040A" />
+                <Text style={styles.goldButtonText}>Tentar Agora</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={{ paddingVertical: 8, paddingHorizontal: 14 }}
+                onPress={() => setLoading(false)}
+              >
+                <Text style={{ color: '#C6BCD8', fontSize: 12, textDecorationLine: 'underline' }}>
+                  Entrar no App mesmo assim
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       ) : activeTab === 'feed' ? (
         /* FEED VERTICAL TELA CHEIA ESTILO TIKTOK (SWIPE VERTICAL REAL + VÍDEOS & FOTOS) */
@@ -642,8 +738,31 @@ export default function MystraMobileApp() {
           refreshing={refreshing}
           onRefresh={() => {
             setRefreshing(true);
-            loadPublicData();
+            loadPublicData(true);
           }}
+          ListEmptyComponent={
+            <View style={[styles.loaderCenter, { height: FEED_ITEM_HEIGHT }]}>
+              <Ionicons name="planet-outline" size={44} color="#D4AF37" />
+              <Text style={[styles.cardTitle, { marginTop: 14, textAlign: 'center' }]}>
+                {connectionState === 'error'
+                  ? 'Servidor acordando ou sem internet'
+                  : 'Nenhum vídeo carregado ainda'}
+              </Text>
+              <Text style={[styles.cardSub, { textAlign: 'center', marginTop: 6, marginBottom: 18 }]}>
+                O servidor gratuito hiberna após 15 min sem uso e leva ~45–60s para ligar na 1ª abertura.
+              </Text>
+              <TouchableOpacity
+                style={styles.goldPrimaryBtn}
+                onPress={() => {
+                  setLoading(true);
+                  loadPublicData(true);
+                }}
+              >
+                <Ionicons name="refresh-outline" size={16} color="#06040A" />
+                <Text style={styles.goldPrimaryBtnText}>Conectar ao Servidor Agora</Text>
+              </TouchableOpacity>
+            </View>
+          }
           renderItem={({ item: post, index }) => (
             <View style={[styles.tikTokSlide, { height: FEED_ITEM_HEIGHT }]}>
               {post.mediaType === 'IMAGE' || !post.videoUrl ? (
@@ -1326,6 +1445,18 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   loaderHint: { color: '#8C7FA6', fontSize: 12, marginTop: 10 },
+  offlineBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#2E1065',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(212, 175, 55, 0.35)',
+  },
+  offlineBannerText: { color: '#F5D061', fontSize: 12, fontWeight: '600' },
   tikTokSlide: {
     width: '100%',
     backgroundColor: '#06040A',
