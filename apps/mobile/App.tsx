@@ -17,6 +17,7 @@ import {
   Dimensions,
   Share,
   KeyboardAvoidingView,
+  Linking,
 } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -72,7 +73,11 @@ const MYSTRA_LOGO = require('./assets/icon.png');
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const FEED_ITEM_HEIGHT = Math.max(520, SCREEN_HEIGHT - 145);
 
-type TabKey = 'feed' | 'communities' | 'create' | 'live' | 'market' | 'wallet';
+type TabKey = 'feed' | 'communities' | 'create' | 'live' | 'market' | 'wallet' | 'admin';
+
+function isStaffRole(role?: string): boolean {
+  return ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(role || '');
+}
 
 function TikTokVideoPlayer({
   uri,
@@ -166,6 +171,10 @@ function MystraMobileContent() {
   const [products, setProducts] = useState<any[]>([]);
   const [communities, setCommunities] = useState<any[]>([]);
   const [walletData, setWalletData] = useState<any>(null);
+  const [adminDashboard, setAdminDashboard] = useState<any>(null);
+  const [adminLoading, setAdminLoading] = useState<boolean>(false);
+  const [adminUserFilter, setAdminUserFilter] = useState<'real' | 'all'>('all');
+  const [adminSearch, setAdminSearch] = useState<string>('');
 
   // Modais e Formulários
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
@@ -297,6 +306,45 @@ function MystraMobileContent() {
     }
   }
 
+  async function loadAdminDashboard(activeToken = token) {
+    if (!activeToken) return;
+    setAdminLoading(true);
+    try {
+      const data = await fetchJsonWithTimeout(
+        `${API_BASE}/admin/dashboard`,
+        { headers: { Authorization: `Bearer ${activeToken}` } },
+        20000
+      );
+      setAdminDashboard(data);
+    } catch {
+      // silencioso se não for admin
+    } finally {
+      setAdminLoading(false);
+    }
+  }
+
+  async function handleAdminManageUser(userId: string, body: Record<string, any>, successMsg: string) {
+    if (!token) return;
+    try {
+      await fetchJsonWithTimeout(
+        `${API_BASE}/admin/users/${userId}/manage`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(body),
+        },
+        20000
+      );
+      Alert.alert('Admin MYSTRA', successMsg);
+      loadAdminDashboard(token);
+    } catch (err: any) {
+      Alert.alert('Erro Admin', err?.message || 'Não foi possível atualizar o usuário.');
+    }
+  }
+
   async function completeGoogleSignIn(accessToken: string) {
     setAuthSubmitting(true);
     try {
@@ -314,6 +362,10 @@ function MystraMobileContent() {
       setCurrentUser(data.user);
       setWalletData(data.user.wallet);
       setAuthModalOpen(false);
+      if (isStaffRole(data.user?.role)) {
+        loadAdminDashboard(data.token);
+        setActiveTab('admin');
+      }
       Alert.alert(
         'Bem-vindo(a) à MYSTRA',
         data.isNewUser
@@ -367,9 +419,16 @@ function MystraMobileContent() {
       setPixKeyInput(data.user.pixKey || '');
       setAuthModalOpen(false);
       setPassword('');
+      const staff = isStaffRole(data.user?.role);
+      if (staff) {
+        loadAdminDashboard(data.token);
+        setActiveTab('admin');
+      }
       Alert.alert(
-        authMode === 'login' ? 'Sessão Iniciada' : 'Conta Criada',
-        `Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`
+        staff ? 'Modo Administrador Ativo' : authMode === 'login' ? 'Sessão Iniciada' : 'Conta Criada',
+        staff
+          ? `Bem-vindo(a), ${data.user.displayName} (${data.user.role}). Painel Administrativo liberado!`
+          : `Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`
       );
     } catch {
       Alert.alert('Erro de conexão', 'Aguarde alguns segundos (servidor acordando) e tente novamente.');
@@ -382,6 +441,8 @@ function MystraMobileContent() {
     setToken(null);
     setCurrentUser(null);
     setWalletData(null);
+    setAdminDashboard(null);
+    if (activeTab === 'admin') setActiveTab('feed');
     Alert.alert('Sessão encerrada', 'Você saiu da sua conta MYSTRA.');
   }
 
@@ -693,10 +754,24 @@ function MystraMobileContent() {
             </TouchableOpacity>
           )}
           {currentUser ? (
-            <TouchableOpacity style={styles.coinPill} onPress={() => setActiveTab('wallet')}>
-              <Ionicons name="sparkles-outline" size={14} color="#F5D061" />
-              <Text style={styles.coinBadge}>{walletData?.coinBalance ?? currentUser.wallet?.coinBalance ?? 0}</Text>
-            </TouchableOpacity>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              {isStaffRole(currentUser.role) && (
+                <TouchableOpacity
+                  style={styles.goldButtonSmall}
+                  onPress={() => {
+                    loadAdminDashboard();
+                    setActiveTab('admin');
+                  }}
+                >
+                  <Ionicons name="shield-checkmark" size={14} color="#06040A" />
+                  <Text style={styles.goldButtonText}>ADMIN</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity style={styles.coinPill} onPress={() => setActiveTab('wallet')}>
+                <Ionicons name="sparkles-outline" size={14} color="#F5D061" />
+                <Text style={styles.coinBadge}>{walletData?.coinBalance ?? currentUser.wallet?.coinBalance ?? 0}</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             <TouchableOpacity style={styles.goldButtonSmall} onPress={() => setAuthModalOpen(true)}>
               <Ionicons name="person-outline" size={14} color="#06040A" />
@@ -1139,6 +1214,26 @@ function MystraMobileContent() {
                 </View>
               ) : (
                 <>
+                  {isStaffRole(currentUser.role) && (
+                    <TouchableOpacity
+                      style={[styles.card, { borderColor: '#D4AF37', backgroundColor: '#1B102E' }]}
+                      onPress={() => {
+                        loadAdminDashboard();
+                        setActiveTab('admin');
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.traditionMini}>MODO ADMINISTRADOR ({currentUser.role})</Text>
+                          <Text style={styles.cardTitle}>Abrir Painel Admin &amp; Usuários</Text>
+                          <Text style={styles.cardSub}>
+                            Veja contas reais cadastradas, aprove KYC/verificação e consulte receita da plataforma.
+                          </Text>
+                        </View>
+                        <Ionicons name="shield-checkmark" size={28} color="#F5D061" />
+                      </View>
+                    </TouchableOpacity>
+                  )}
                   <View style={styles.card}>
                     <View style={styles.authorRow}>
                       <View style={styles.commIconBox}>
@@ -1202,6 +1297,171 @@ function MystraMobileContent() {
                     </TouchableOpacity>
                   </View>
                 </>
+              )}
+            </View>
+          )}
+
+          {/* ABA 7: PAINEL ADMINISTRATIVO MOBILE (VISÍVEL SOMENTE PARA OWNER/ADMIN/FINANCE/MODERATOR) */}
+          {activeTab === 'admin' && isStaffRole(currentUser?.role) && (
+            <View>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <View>
+                  <Text style={styles.traditionMini}>GOVERNANÇA MYSTRA • {currentUser.role}</Text>
+                  <Text style={styles.sectionTitle}>Painel Administrativo</Text>
+                </View>
+                <TouchableOpacity style={styles.outlineGoldBtn} onPress={() => loadAdminDashboard()}>
+                  <Text style={styles.outlineGoldBtnText}>{adminLoading ? '...' : 'Atualizar'}</Text>
+                </TouchableOpacity>
+              </View>
+
+              {adminDashboard ? (
+                <>
+                  <View style={styles.walletGrid}>
+                    <View style={styles.walletBox}>
+                      <Text style={styles.walletLabel}>CONTAS REAIS</Text>
+                      <Text style={styles.walletGreenValue}>
+                        {(adminDashboard.users || []).filter((u: any) => !u.isDemoData).length}
+                      </Text>
+                    </View>
+                    <View style={styles.walletBox}>
+                      <Text style={styles.walletLabel}>TOTAL CONTAS</Text>
+                      <Text style={styles.walletGoldValue}>{adminDashboard.kpis?.totalUsers || 0}</Text>
+                    </View>
+                  </View>
+
+                  <View style={[styles.walletGrid, { marginBottom: 14 }]}>
+                    <View style={styles.walletBox}>
+                      <Text style={styles.walletLabel}>RECEITA MYSTRA</Text>
+                      <Text style={styles.walletGoldValue}>
+                        R$ {((adminDashboard.kpis?.mystraNetRevenueCents || 0) / 100).toFixed(2)}
+                      </Text>
+                    </View>
+                    <View style={styles.walletBox}>
+                      <Text style={styles.walletLabel}>SAQUES PENDENTES</Text>
+                      <Text style={styles.walletGreenValue}>
+                        R$ {((adminDashboard.kpis?.pendingPayoutsCents || 0) / 100).toFixed(2)}
+                      </Text>
+                    </View>
+                  </View>
+
+                  <TouchableOpacity
+                    style={[styles.goldPrimaryBtn, { marginBottom: 16 }]}
+                    onPress={() => Linking.openURL('https://mystra-psi.vercel.app/?section=admin')}
+                  >
+                    <Ionicons name="open-outline" size={16} color="#06040A" />
+                    <Text style={styles.goldPrimaryBtnText}>Abrir Painel Admin Completo na Web</Text>
+                  </TouchableOpacity>
+
+                  <Text style={styles.cardTitle}>Usuários Cadastrados ({adminDashboard.users?.length || 0})</Text>
+                  <View style={[styles.pickerRow, { marginTop: 8, marginBottom: 10 }]}>
+                    <TouchableOpacity
+                      style={[
+                        styles.pickerBtn,
+                        adminUserFilter === 'real' && { backgroundColor: '#D4AF37', borderColor: '#D4AF37' },
+                      ]}
+                      onPress={() => setAdminUserFilter('real')}
+                    >
+                      <Text style={[styles.pickerBtnText, adminUserFilter === 'real' && { color: '#06040A' }]}>
+                        Contas Reais ({(adminDashboard.users || []).filter((u: any) => !u.isDemoData).length})
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.pickerBtn,
+                        adminUserFilter === 'all' && { backgroundColor: '#D4AF37', borderColor: '#D4AF37' },
+                      ]}
+                      onPress={() => setAdminUserFilter('all')}
+                    >
+                      <Text style={[styles.pickerBtnText, adminUserFilter === 'all' && { color: '#06040A' }]}>
+                        Todas ({adminDashboard.users?.length || 0})
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  <TextInput
+                    value={adminSearch}
+                    onChangeText={setAdminSearch}
+                    placeholder="Buscar usuário por nome, @username ou e-mail..."
+                    placeholderTextColor="#7A6E94"
+                    style={styles.input}
+                  />
+
+                  {[...(adminDashboard.users || [])]
+                    .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
+                    .filter((u: any) => {
+                      if (adminUserFilter === 'real' && u.isDemoData) return false;
+                      const q = adminSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        u.displayName?.toLowerCase().includes(q) ||
+                        u.username?.toLowerCase().includes(q) ||
+                        u.email?.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((u: any) => (
+                      <View key={u.id} style={styles.card}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <Text style={styles.traditionMini}>
+                            {u.isDemoData ? '[DEMO]' : 'CONTA REAL'} • {u.role} • {u.status}
+                          </Text>
+                          <Text style={{ color: '#F5D061', fontSize: 11, fontWeight: '700' }}>
+                            {u.wallet?.coinBalance || 0} coins
+                          </Text>
+                        </View>
+                        <Text style={styles.cardTitle}>
+                          {u.displayName} {u.isVerified ? '✓' : ''}
+                        </Text>
+                        <Text style={styles.cardSub}>@{u.username} • {u.email}</Text>
+                        <Text style={styles.cardSub}>
+                          Tradição: {u.tradition || 'Universal'} • KYC: {u.kycStatus}
+                        </Text>
+                        {u.role !== 'OWNER' && (
+                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                            <TouchableOpacity
+                              style={styles.outlineGoldBtn}
+                              onPress={() =>
+                                handleAdminManageUser(
+                                  u.id,
+                                  { isVerified: !u.isVerified, kycStatus: !u.isVerified ? 'APPROVED' : u.kycStatus },
+                                  !u.isVerified ? `@${u.username} verificado!` : `Selo removido de @${u.username}.`
+                                )
+                              }
+                            >
+                              <Text style={styles.outlineGoldBtnText}>
+                                {u.isVerified ? 'Remover Selo' : 'Verificar / KYC'}
+                              </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                              style={[styles.outlineGoldBtn, { borderColor: u.status === 'ACTIVE' ? '#F43F5E' : '#34D399' }]}
+                              onPress={() =>
+                                handleAdminManageUser(
+                                  u.id,
+                                  { status: u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' },
+                                  u.status === 'ACTIVE' ? `@${u.username} suspenso.` : `@${u.username} reativado.`
+                                )
+                              }
+                            >
+                              <Text
+                                style={[
+                                  styles.outlineGoldBtnText,
+                                  { color: u.status === 'ACTIVE' ? '#FB7185' : '#34D399' },
+                                ]}
+                              >
+                                {u.status === 'ACTIVE' ? 'Suspender' : 'Reativar'}
+                              </Text>
+                            </TouchableOpacity>
+                          </View>
+                        )}
+                      </View>
+                    ))}
+                </>
+              ) : (
+                <View style={styles.card}>
+                  <ActivityIndicator color="#D4AF37" />
+                  <Text style={[styles.cardSub, { textAlign: 'center', marginTop: 10 }]}>
+                    Carregando dados administrativos...
+                  </Text>
+                </View>
               )}
             </View>
           )}

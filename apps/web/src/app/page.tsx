@@ -287,6 +287,7 @@ export default function MystraPlatformPage() {
   const [adminData, setAdminData] = useState<any>(null);
   const [adminTab, setAdminTab] = useState<'overview' | 'users' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
   const [adminUserSearch, setAdminUserSearch] = useState<string>('');
+  const [adminUserOriginFilter, setAdminUserOriginFilter] = useState<'all' | 'real' | 'demo'>('all');
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [editingPercent, setEditingPercent] = useState<string>('25');
   const [editingFixedReais, setEditingFixedReais] = useState<string>('0');
@@ -549,8 +550,14 @@ export default function MystraPlatformPage() {
         }
         persistSession(data.token, data.user);
         await refreshAllData(data.token);
-        setSection('feed');
-        notify(`Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`, 'Conexão espiritual e financeira ativa.');
+        const isStaff = ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(data.user?.role);
+        setSection(isStaff ? 'admin' : 'feed');
+        notify(
+          isStaff
+            ? `Painel Admin Liberado — ${data.user.displayName}`
+            : `Bem-vindo(a) à MYSTRA, ${data.user.displayName}!`,
+          isStaff ? `Acesso administrativo (${data.user.role}) ativo.` : 'Conexão espiritual e financeira ativa.'
+        );
       } else if (authMode === 'register') {
         const res = await fetch(`${API_URL}/auth/register`, {
           method: 'POST',
@@ -1297,13 +1304,20 @@ export default function MystraPlatformPage() {
                     className="w-11 h-11 rounded-full object-cover border border-[#D4AF37]"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
                       <p className="font-semibold text-sm truncate text-[#F6F1FF]">{currentUser.displayName}</p>
                       {currentUser.isVerified && <CheckCircle2 className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />}
                     </div>
-                    <p className="text-xs text-[#9E92B5] truncate">
-                      @{currentUser.username}
-                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                      <p className="text-xs text-[#9E92B5] truncate">
+                        @{currentUser.username}
+                      </p>
+                      {['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(currentUser.role) && (
+                        <span className="text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#D4AF37] text-[#06040A]">
+                          ADMIN • {currentUser.role}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <button
                     onClick={handleLogout}
@@ -1363,6 +1377,9 @@ export default function MystraPlatformPage() {
           {/* Menu de Navegação Principal — Ícones Minimalistas Dourados */}
           <nav className="p-3 space-y-1 overflow-x-auto md:overflow-y-auto md:flex-1 flex md:block gap-1">
             {[
+              ...(currentUser && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(currentUser.role)
+                ? [{ id: 'admin', label: 'Painel Admin', icon: Sliders, highlight: true, badge: 'PROPRIETÁRIO' }]
+                : []),
               { id: 'feed', label: 'Feed de Vídeos', icon: Play },
               { id: 'lives', label: 'MYSTRA LIVE', icon: Radio, badge: `${lives.length} AO VIVO` },
               { id: 'communities', label: 'Comunidades', icon: Users },
@@ -1374,9 +1391,6 @@ export default function MystraPlatformPage() {
               { id: 'notifications', label: 'Notificações', icon: Bell },
               { id: 'wallet', label: 'Carteira & Pix', icon: Wallet },
               { id: 'profile', label: 'Perfil & Clubes', icon: Crown },
-              ...(currentUser && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(currentUser.role)
-                ? [{ id: 'admin', label: 'Painel Admin', icon: Sliders, highlight: true }]
-                : []),
               { id: 'legal', label: 'Políticas & Regras', icon: FileText },
               { id: 'splash', label: 'Sobre a MYSTRA', icon: Compass },
             ].map((item) => {
@@ -1441,6 +1455,49 @@ export default function MystraPlatformPage() {
 
       {/* ÁREA CENTRAL DE CONTEÚDO */}
       <main className="flex-1 min-w-0 overflow-y-auto pb-20 md:pb-6">
+        {/* BARRA SUPERIOR DE GOVERNANÇA ADMIN (VISÍVEL APENAS PARA ADMINISTRADORES) */}
+        {currentUser && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(currentUser.role) && (
+          <div className="sticky top-0 z-30 bg-[#140B24]/95 backdrop-blur-md border-b border-[#D4AF37]/40 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-[#D4AF37] text-[#06040A] text-[10px] font-black uppercase tracking-wider">
+                Modo Administrador ({currentUser.role})
+              </span>
+              <span className="text-xs text-[#E6DCF5] hidden sm:inline">
+                {(adminData?.users || []).filter((u: any) => !u.isDemoData).length} contas reais cadastradas •{' '}
+                {adminData?.kpis?.totalUsers || 0} totais
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                onClick={() => {
+                  setSection('admin');
+                  setAdminTab('overview');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#2E1065] hover:bg-[#3B1682] border border-[#D4AF37]/40 text-[#F5D061] text-xs font-bold transition"
+              >
+                Dashboard Admin
+              </button>
+              <button
+                onClick={() => {
+                  setSection('admin');
+                  setAdminTab('users');
+                }}
+                className="px-3 py-1.5 rounded-lg mystra-gold-gradient text-[#06040A] text-xs font-extrabold transition"
+              >
+                Ver Usuários ({adminData?.users?.length || 0})
+              </button>
+              <button
+                onClick={() => {
+                  setSection('admin');
+                  setAdminTab('payouts');
+                }}
+                className="px-3 py-1.5 rounded-lg bg-[#1C142B] border border-white/15 text-white text-xs font-semibold hover:border-[#D4AF37]/50 transition"
+              >
+                Saques Pix
+              </button>
+            </div>
+          </div>
+        )}
         {/* ===================================================================
             TELA 1: SPLASH SCREEN & IDENTIDADE VISUAL MYSTRA
            =================================================================== */}
@@ -3583,22 +3640,47 @@ export default function MystraPlatformPage() {
                 {/* ABA DE GESTÃO DE USUÁRIOS E CRIADORES CADASTRADOS */}
                 {adminTab === 'users' && (
                   <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-4">
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
                         <h3 className="text-lg font-black text-[#F5D061]">
                           👥 Usuários e Criadores Cadastrados na MYSTRA ({adminData.users?.length || 0})
                         </h3>
                         <p className="text-xs text-[#A79EB8]">
-                          Visualize todos os cadastros em tempo real, verifique contas, aprove monetização (KYC) ou suspenda contas suspeitas.
+                          Contas reais cadastradas por usuários aparecem primeiro no topo. Aprove verificação, monetização (KYC) ou suspenda contas.
                         </p>
                       </div>
-                      <input
-                        type="text"
-                        value={adminUserSearch}
-                        onChange={(e) => setAdminUserSearch(e.target.value)}
-                        placeholder="Filtrar por nome, @usuário, e-mail ou tradição..."
-                        className="w-full md:w-80 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2 text-xs text-white"
-                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        {[
+                          { id: 'all', label: `Todos (${adminData.users?.length || 0})` },
+                          {
+                            id: 'real',
+                            label: `Contas Reais (${(adminData.users || []).filter((u: any) => !u.isDemoData).length})`,
+                          },
+                          {
+                            id: 'demo',
+                            label: `Demo (${(adminData.users || []).filter((u: any) => u.isDemoData).length})`,
+                          },
+                        ].map((flt) => (
+                          <button
+                            key={flt.id}
+                            onClick={() => setAdminUserOriginFilter(flt.id as any)}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
+                              adminUserOriginFilter === flt.id
+                                ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
+                                : 'bg-[#1C142B] text-[#D1C7E0] border-white/10 hover:border-[#D4AF37]/40'
+                            }`}
+                          >
+                            {flt.label}
+                          </button>
+                        ))}
+                        <input
+                          type="text"
+                          value={adminUserSearch}
+                          onChange={(e) => setAdminUserSearch(e.target.value)}
+                          placeholder="Filtrar por nome, @usuário, e-mail..."
+                          className="w-full sm:w-64 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2 text-xs text-white"
+                        />
+                      </div>
                     </div>
 
                     <div className="overflow-x-auto">
@@ -3613,8 +3695,11 @@ export default function MystraPlatformPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
-                          {(adminData.users || [])
+                          {[...(adminData.users || [])]
+                            .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
                             .filter((u: any) => {
+                              if (adminUserOriginFilter === 'real' && u.isDemoData) return false;
+                              if (adminUserOriginFilter === 'demo' && !u.isDemoData) return false;
                               const q = adminUserSearch.trim().toLowerCase();
                               if (!q) return true;
                               return (
