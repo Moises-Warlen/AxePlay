@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Sparkles,
   Flame,
@@ -55,6 +55,10 @@ import {
   Flag,
   Package,
   VideoOff,
+  Camera,
+  Square,
+  Trash2,
+  Pencil,
 } from 'lucide-react';
 
 function normalizeApiUrl(raw?: string): string {
@@ -262,11 +266,19 @@ export default function MystraPlatformPage() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [commentInput, setCommentInput] = useState<string>('');
 
-  // Formulário de Publicação (Vídeo e Foto Real estilo TikTok)
+  // Formulário de Publicação (Vídeo e Foto Real estilo TikTok + Câmera ao Vivo)
   const [pubMediaType, setPubMediaType] = useState<'VIDEO' | 'IMAGE'>('VIDEO');
   const [pubFile, setPubFile] = useState<File | null>(null);
   const [pubPreviewUrl, setPubPreviewUrl] = useState<string | null>(null);
   const [uploadingMedia, setUploadingMedia] = useState<boolean>(false);
+  const [cameraOpen, setCameraOpen] = useState<boolean>(false);
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordingSeconds, setRecordingSeconds] = useState<number>(0);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordedChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [pubCaption, setPubCaption] = useState<string>('');
   const [pubTradition, setPubTradition] = useState<string>('Umbanda & Candomblé');
   const [pubVisibility, setPubVisibility] = useState<string>('PUBLIC');
@@ -285,9 +297,24 @@ export default function MystraPlatformPage() {
 
   // Painel Administrativo Master
   const [adminData, setAdminData] = useState<any>(null);
-  const [adminTab, setAdminTab] = useState<'overview' | 'users' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
+  const [adminTab, setAdminTab] = useState<'overview' | 'users' | 'catalog' | 'commissions' | 'payouts' | 'moderation' | 'audit'>('overview');
   const [adminUserSearch, setAdminUserSearch] = useState<string>('');
   const [adminUserOriginFilter, setAdminUserOriginFilter] = useState<'all' | 'real' | 'demo'>('all');
+  const [adminUsersPage, setAdminUsersPage] = useState<number>(1);
+  const [adminUsersPerPage, setAdminUsersPerPage] = useState<number>(6);
+  const [adminPagedData, setAdminPagedData] = useState<any>(null);
+  const [adminGiftsList, setAdminGiftsList] = useState<any[]>([]);
+  const [adminCatalog, setAdminCatalog] = useState<{ products: any[]; services: any[] }>({ products: [], services: [] });
+  const [editingGiftId, setEditingGiftId] = useState<string | null>(null);
+  const [giftNameInput, setGiftNameInput] = useState<string>('');
+  const [giftEmojiInput, setGiftEmojiInput] = useState<string>('🔮');
+  const [giftCoinsInput, setGiftCoinsInput] = useState<string>('100');
+  const [giftCategoryInput, setGiftCategoryInput] = useState<string>('Universal');
+  const [editingCatalogProdId, setEditingCatalogProdId] = useState<string | null>(null);
+  const [catProdTitle, setCatProdTitle] = useState<string>('');
+  const [catProdPriceReais, setCatProdPriceReais] = useState<string>('49.90');
+  const [catProdStock, setCatProdStock] = useState<string>('15');
+  const [bulkMarketplacePercent, setBulkMarketplacePercent] = useState<string>('15');
   const [editingRuleId, setEditingRuleId] = useState<string | null>(null);
   const [editingPercent, setEditingPercent] = useState<string>('25');
   const [editingFixedReais, setEditingFixedReais] = useState<string>('0');
@@ -347,15 +374,13 @@ export default function MystraPlatformPage() {
         feedParams.set('followerId', userObj.id);
       }
 
-      const [feedR, livesR, giftsR, commR, centersR, eventsR, prodR, servR, plansR] = await Promise.all([
+      const [feedR, livesR, giftsR, commR, centersR, eventsR, plansR] = await Promise.all([
         fetch(`${API_URL}/feed?${feedParams.toString()}`).then(safeJson),
         fetch(`${API_URL}/lives`).then(safeJson),
         fetch(`${API_URL}/gifts`).then(safeJson),
         fetch(`${API_URL}/communities`).then(safeJson),
         fetch(`${API_URL}/spiritual-centers`).then(safeJson),
         fetch(`${API_URL}/events`).then(safeJson),
-        fetch(`${API_URL}/marketplace/products`).then(safeJson),
-        fetch(`${API_URL}/services`).then(safeJson),
         fetch(`${API_URL}/subscriptions/plans`).then(safeJson),
       ]);
 
@@ -379,11 +404,32 @@ export default function MystraPlatformPage() {
       setSpiritualCenters(cList);
       if (!selectedCenter && cList.length > 0) setSelectedCenter(cList[0]);
       setEvents(eventsR.events || []);
-      setProducts(prodR.products || []);
-      setServices(servR.services || []);
       setSubscriptionPlans(plansR.plans || []);
     } catch (e) {
       console.error(e);
+    }
+  }
+
+  async function fetchAdminUsersPage(
+    page = adminUsersPage,
+    origin = adminUserOriginFilter,
+    search = adminUserSearch,
+    limit = adminUsersPerPage,
+    activeToken = token
+  ) {
+    if (!activeToken) return;
+    const params = new URLSearchParams({
+      page: String(page),
+      limit: String(limit),
+      origin,
+      search,
+    });
+    const res = await fetch(`${API_URL}/admin/users?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${activeToken}` },
+    });
+    if (res.ok) {
+      const data = await safeJson(res);
+      setAdminPagedData(data);
     }
   }
 
@@ -393,13 +439,15 @@ export default function MystraPlatformPage() {
 
     try {
       const headers = { Authorization: `Bearer ${activeToken}` };
-      const [meR, walletR, msgR, dirR, notifR, ordersR] = await Promise.all([
+      const [meR, walletR, msgR, dirR, notifR, ordersR, prodR, servR] = await Promise.all([
         fetch(`${API_URL}/auth/me`, { headers }).then(safeJson),
         fetch(`${API_URL}/wallet/me`, { headers }).then(safeJson),
         fetch(`${API_URL}/messages`, { headers }).then(safeJson),
         fetch(`${API_URL}/users/directory`, { headers }).then(safeJson),
         fetch(`${API_URL}/notifications`, { headers }).then(safeJson),
         fetch(`${API_URL}/marketplace/my-orders`, { headers }).then(safeJson),
+        fetch(`${API_URL}/marketplace/products`, { headers }).then(safeJson),
+        fetch(`${API_URL}/services`, { headers }).then(safeJson),
       ]);
 
       if (meR.user) {
@@ -422,15 +470,33 @@ export default function MystraPlatformPage() {
       setNotifications(notifR.notifications || []);
       setMyOrders(ordersR.orders || []);
       setMyBookings(ordersR.bookings || []);
+      setProducts(prodR.products || []);
+      setServices(servR.services || []);
 
       if (meR.user && ['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR'].includes(meR.user.role)) {
-        const admR = await fetch(`${API_URL}/admin/dashboard`, { headers });
+        const [admR, admGiftsR, admCatR] = await Promise.all([
+          fetch(`${API_URL}/admin/dashboard`, { headers }),
+          fetch(`${API_URL}/admin/gifts`, { headers }),
+          fetch(`${API_URL}/admin/catalog`, { headers }),
+        ]);
         if (admR.ok) {
           const admJson = await safeJson(admR);
           setAdminData(admJson);
         }
+        if (admGiftsR.ok) {
+          const gJson = await safeJson(admGiftsR);
+          setAdminGiftsList(gJson.gifts || []);
+        }
+        if (admCatR.ok) {
+          const cJson = await safeJson(admCatR);
+          setAdminCatalog({ products: cJson.products || [], services: cJson.services || [] });
+        }
+        await fetchAdminUsersPage(adminUsersPage, adminUserOriginFilter, adminUserSearch, adminUsersPerPage, activeToken);
       } else {
         setAdminData(null);
+        setAdminPagedData(null);
+        setAdminGiftsList([]);
+        setAdminCatalog({ products: [], services: [] });
       }
     } catch (e) {
       console.error(e);
@@ -452,6 +518,11 @@ export default function MystraPlatformPage() {
     setWalletData(null);
     setWalletTransactions([]);
     setAdminData(null);
+    setAdminPagedData(null);
+    setAdminGiftsList([]);
+    setAdminCatalog({ products: [], services: [] });
+    setProducts([]);
+    setServices([]);
     setMessages([]);
     setDirectoryUsers([]);
     setSelectedMessageUserId('');
@@ -1027,6 +1098,117 @@ export default function MystraPlatformPage() {
       setLiveChatInput('');
       await refreshPublicData();
     }
+  }
+
+  function stopCameraStream() {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((t) => t.stop());
+      cameraStreamRef.current = null;
+    }
+    setIsRecording(false);
+    setRecordingSeconds(0);
+    setCameraOpen(false);
+  }
+
+  async function handleOpenCamera() {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      notify('Câmera indisponível', 'Use HTTPS ou escolha um vídeo/foto diretamente da galeria.', 'error');
+      return;
+    }
+    try {
+      stopCameraStream();
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user' },
+        audio: pubMediaType === 'VIDEO',
+      });
+      cameraStreamRef.current = stream;
+      setCameraOpen(true);
+      setTimeout(() => {
+        if (cameraVideoRef.current) {
+          cameraVideoRef.current.srcObject = stream;
+          cameraVideoRef.current.play().catch(() => {});
+        }
+      }, 80);
+    } catch {
+      notify('Permissão de câmera negada', 'Autorize o acesso à câmera no navegador para gravar.', 'error');
+    }
+  }
+
+  function handleStartRecording() {
+    const stream = cameraStreamRef.current;
+    if (!stream || typeof MediaRecorder === 'undefined') {
+      notify('Gravação indisponível neste navegador', 'Selecione um vídeo da galeria.', 'error');
+      return;
+    }
+    recordedChunksRef.current = [];
+    const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8')
+      ? 'video/webm;codecs=vp8'
+      : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType });
+    mediaRecorderRef.current = recorder;
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) recordedChunksRef.current.push(e.data);
+    };
+    recorder.onstop = () => {
+      const blob = new Blob(recordedChunksRef.current, { type: 'video/webm' });
+      if (blob.size > 16 * 1024 * 1024) {
+        notify('Vídeo muito grande', 'Grave um clipe de até 16 MB.', 'error');
+        stopCameraStream();
+        return;
+      }
+      const recordedFile = new File([blob], `mystra_cam_${Date.now()}.webm`, { type: 'video/webm' });
+      setPubMediaType('VIDEO');
+      setPubFile(recordedFile);
+      setPubPreviewUrl(URL.createObjectURL(recordedFile));
+      stopCameraStream();
+      notify('Vídeo gravado com sucesso!', 'Adicione a legenda e publique no feed.');
+    };
+    recorder.start(250);
+    setIsRecording(true);
+    setRecordingSeconds(0);
+    recordingTimerRef.current = setInterval(() => {
+      setRecordingSeconds((prev) => {
+        if (prev + 1 >= 60) {
+          recorder.stop();
+          return 60;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+  }
+
+  function handleStopRecording() {
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    }
+  }
+
+  function handleCapturePhoto() {
+    const videoEl = cameraVideoRef.current;
+    if (!videoEl) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = videoEl.videoWidth || 720;
+    canvas.height = videoEl.videoHeight || 1280;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const imgFile = new File([blob], `mystra_foto_${Date.now()}.jpg`, { type: 'image/jpeg' });
+        setPubMediaType('IMAGE');
+        setPubFile(imgFile);
+        setPubPreviewUrl(URL.createObjectURL(imgFile));
+        stopCameraStream();
+        notify('Foto capturada!', 'Pronta para publicar no feed MYSTRA.');
+      },
+      'image/jpeg',
+      0.88
+    );
   }
 
   function handleSelectMediaFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -2612,11 +2794,41 @@ export default function MystraPlatformPage() {
            =================================================================== */}
         {section === 'marketplace' && (
           <div className="p-6 max-w-6xl mx-auto">
+            {!currentUser ? (
+              <div className="mystra-card border-[#D4AF37]/45 rounded-3xl p-10 text-center max-w-xl mx-auto my-8">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1A1228] border border-[#D4AF37]/60 flex items-center justify-center mb-4">
+                  <Lock className="w-7 h-7 text-[#F5D061]" />
+                </div>
+                <h2 className="font-display text-2xl font-bold mystra-gold-text">
+                  Marketplace &amp; Oráculos Exclusivo para Cadastrados
+                </h2>
+                <p className="text-xs text-[#D1C7E0] mt-2 leading-relaxed">
+                  O Marketplace MYSTRA é aberto a todos os membros cadastrados — qualquer conta pode comprar produtos, agendar consultas e também anunciar seus próprios itens para vender!
+                </p>
+                <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
+                  <button
+                    onClick={() => setSection('auth')}
+                    className="px-6 py-3 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-xs"
+                  >
+                    Entrar ou Criar Conta Grátis
+                  </button>
+                  <button
+                    onClick={handleGoogleLogin}
+                    disabled={googleLoading}
+                    className="px-6 py-3 rounded-xl bg-[#160F24] border border-[#D4AF37]/40 text-white font-bold text-xs flex items-center justify-center gap-2"
+                  >
+                    <GoogleLogoSvg className="w-4 h-4" />
+                    <span>{googleLoading ? 'Conectando...' : 'Continuar com Google'}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+            <>
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
               <div>
                 <h2 className="font-display text-2xl font-bold mystra-gold-text">Marketplace &amp; Oráculos</h2>
                 <p className="text-xs text-[#A79EB8]">
-                  Livros, Grimórios, Baralhos de Tarot, Búzios, Produtos Esotéricos, Cursos e Agendamento de Leituras.
+                  Aberto a todos os membros cadastrados: compre, venda seus produtos ou anuncie consultas com comissão automática MYSTRA.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2 items-center">
@@ -2800,6 +3012,8 @@ export default function MystraPlatformPage() {
                 </div>
               </div>
             )}
+            </>
+            )}
           </div>
         )}
 
@@ -2846,49 +3060,130 @@ export default function MystraPlatformPage() {
               </div>
 
               <form onSubmit={handlePublishPost} className="grid grid-cols-1 md:grid-cols-12 gap-6">
-                {/* Coluna Esquerda: Seletor de Arquivo + Preview 9:16 */}
+                {/* Coluna Esquerda: Câmera ao Vivo estilo TikTok + Seletor de Galeria + Preview 9:16 */}
                 <div className="md:col-span-5 flex flex-col items-center">
-                  <label className="w-full max-w-[280px] aspect-[9/16] rounded-[28px] border-2 border-dashed border-[#D4AF37]/50 bg-[#0A0612] hover:border-[#D4AF37] overflow-hidden flex flex-col items-center justify-center cursor-pointer relative group transition">
-                    <input
-                      type="file"
-                      accept={pubMediaType === 'VIDEO' ? 'video/*,image/*' : 'image/*,video/*'}
-                      onChange={handleSelectMediaFile}
-                      className="hidden"
-                    />
-                    {pubPreviewUrl ? (
-                      <>
-                        {pubMediaType === 'VIDEO' ? (
-                          <video
-                            src={pubPreviewUrl}
-                            className="w-full h-full object-cover"
-                            autoPlay
-                            loop
-                            muted
-                            playsInline
-                          />
+                  {cameraOpen ? (
+                    <div className="w-full max-w-[280px] aspect-[9/16] rounded-[28px] border-2 border-[#D4AF37] bg-black overflow-hidden relative flex flex-col justify-between">
+                      <video
+                        ref={cameraVideoRef}
+                        autoPlay
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                      <div className="absolute top-3 inset-x-3 flex items-center justify-between">
+                        {isRecording ? (
+                          <span className="px-3 py-1 rounded-full bg-rose-600 text-white text-[11px] font-extrabold flex items-center gap-1.5 animate-pulse">
+                            <span className="w-2 h-2 rounded-full bg-white" /> REC 00:{String(recordingSeconds).padStart(2, '0')}
+                          </span>
                         ) : (
-                          <img src={pubPreviewUrl} alt="Preview" className="w-full h-full object-cover" />
+                          <span className="px-3 py-1 rounded-full bg-black/70 text-[#F5D061] text-[11px] font-bold border border-[#D4AF37]/40">
+                            Câmera Ativa
+                          </span>
                         )}
-                        <div className="absolute inset-x-3 bottom-3 bg-black/75 backdrop-blur-md text-[#F5D061] text-[11px] font-bold py-2 px-3 rounded-xl text-center border border-[#D4AF37]/40">
-                          Toque para trocar {pubMediaType === 'VIDEO' ? 'o vídeo' : 'a foto'}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="p-6 text-center">
-                        <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1A1228] border border-[#D4AF37]/50 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                          <Upload className="w-7 h-7 text-[#D4AF37]" strokeWidth={1.6} />
-                        </div>
-                        <p className="text-sm font-bold text-[#F5D061]">
-                          Selecionar {pubMediaType === 'VIDEO' ? 'Vídeo ou Foto' : 'Foto ou Vídeo'}
-                        </p>
-                        <p className="text-[11px] text-[#9E92B5] mt-2 leading-relaxed">
-                          Abre a galeria ou câmera do celular / arquivos do PC.
-                          <br />
-                          Vídeos MP4/MOV até 16 MB • Fotos JPG/PNG/WEBP
-                        </p>
+                        <button
+                          type="button"
+                          onClick={stopCameraStream}
+                          className="p-1.5 rounded-full bg-black/70 text-white hover:bg-rose-600"
+                          title="Fechar câmera"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
                       </div>
-                    )}
-                  </label>
+                      <div className="absolute bottom-4 inset-x-4 flex justify-center gap-2">
+                        {pubMediaType === 'VIDEO' ? (
+                          isRecording ? (
+                            <button
+                              type="button"
+                              onClick={handleStopRecording}
+                              className="px-4 py-2.5 rounded-full bg-rose-600 text-white font-extrabold text-xs flex items-center gap-1.5 shadow-xl"
+                            >
+                              <Square className="w-3.5 h-3.5 fill-white" /> Parar e Usar Vídeo
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={handleStartRecording}
+                              className="px-4 py-2.5 rounded-full mystra-gold-gradient text-[#06040A] font-extrabold text-xs flex items-center gap-1.5 shadow-xl"
+                            >
+                              <Camera className="w-4 h-4" /> Iniciar Gravação
+                            </button>
+                          )
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleCapturePhoto}
+                            className="px-4 py-2.5 rounded-full mystra-gold-gradient text-[#06040A] font-extrabold text-xs flex items-center gap-1.5 shadow-xl"
+                          >
+                            <Camera className="w-4 h-4" /> Tirar Foto Agora
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="w-full max-w-[280px] aspect-[9/16] rounded-[28px] border-2 border-dashed border-[#D4AF37]/50 bg-[#0A0612] hover:border-[#D4AF37] overflow-hidden flex flex-col items-center justify-center cursor-pointer relative group transition">
+                      <input
+                        type="file"
+                        accept={pubMediaType === 'VIDEO' ? 'video/*,image/*' : 'image/*,video/*'}
+                        onChange={handleSelectMediaFile}
+                        className="hidden"
+                      />
+                      {pubPreviewUrl ? (
+                        <>
+                          {pubMediaType === 'VIDEO' ? (
+                            <video
+                              src={pubPreviewUrl}
+                              className="w-full h-full object-cover"
+                              autoPlay
+                              loop
+                              muted
+                              playsInline
+                            />
+                          ) : (
+                            <img src={pubPreviewUrl} alt="Preview" className="w-full h-full object-cover" />
+                          )}
+                          <div className="absolute inset-x-3 bottom-3 bg-black/75 backdrop-blur-md text-[#F5D061] text-[11px] font-bold py-2 px-3 rounded-xl text-center border border-[#D4AF37]/40">
+                            Toque para trocar {pubMediaType === 'VIDEO' ? 'o vídeo' : 'a foto'} da galeria
+                          </div>
+                        </>
+                      ) : (
+                        <div className="p-6 text-center">
+                          <div className="w-16 h-16 mx-auto rounded-2xl bg-[#1A1228] border border-[#D4AF37]/50 flex items-center justify-center mb-4 group-hover:scale-105 transition">
+                            <Upload className="w-7 h-7 text-[#D4AF37]" strokeWidth={1.6} />
+                          </div>
+                          <p className="text-sm font-bold text-[#F5D061]">
+                            Escolher da Galeria
+                          </p>
+                          <p className="text-[11px] text-[#9E92B5] mt-2 leading-relaxed">
+                            Pegue vídeo ou foto da galeria do celular / PC.
+                            <br />
+                            Vídeos MP4/MOV/WEBM até 16 MB • Fotos JPG/PNG
+                          </p>
+                        </div>
+                      )}
+                    </label>
+                  )}
+
+                  <div className="w-full max-w-[280px] grid grid-cols-2 gap-2 mt-3">
+                    <button
+                      type="button"
+                      onClick={handleOpenCamera}
+                      className="py-2.5 px-3 rounded-xl bg-[#2E1065] hover:bg-[#3D1685] border border-[#D4AF37]/60 text-[#F5D061] font-bold text-xs flex items-center justify-center gap-1.5 transition"
+                    >
+                      <Camera className="w-4 h-4" />
+                      {pubMediaType === 'VIDEO' ? 'Abrir Câmera' : 'Tirar Foto'}
+                    </button>
+                    <label className="py-2.5 px-3 rounded-xl bg-[#160F24] hover:bg-[#231738] border border-white/20 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition">
+                      <Upload className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      Galeria
+                      <input
+                        type="file"
+                        accept={pubMediaType === 'VIDEO' ? 'video/*,image/*' : 'image/*,video/*'}
+                        onChange={handleSelectMediaFile}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
                   {pubFile && (
                     <p className="text-[11px] text-emerald-400 mt-2 text-center truncate max-w-[260px]">
                       Arquivo pronto: {pubFile.name} ({(pubFile.size / (1024 * 1024)).toFixed(2)} MB)
@@ -3488,6 +3783,7 @@ export default function MystraPlatformPage() {
                   {[
                     { id: 'overview', label: 'Dashboard', icon: BarChart3 },
                     { id: 'users', label: `Usuários (${adminData.users?.length || adminData.kpis.totalUsers})`, icon: Users },
+                    { id: 'catalog', label: 'Catálogo & Presentes', icon: Gift },
                     { id: 'commissions', label: 'Comissões', icon: Sliders },
                     { id: 'payouts', label: 'Saques Pix', icon: CreditCard },
                     { id: 'moderation', label: 'Moderação', icon: ShieldAlert },
@@ -3637,33 +3933,38 @@ export default function MystraPlatformPage() {
                   </div>
                 )}
 
-                {/* ABA DE GESTÃO DE USUÁRIOS E CRIADORES CADASTRADOS */}
+                {/* ABA DE GESTÃO DE USUÁRIOS E CRIADORES CADASTRADOS (PAGINAÇÃO REAL NO BACKEND) */}
                 {adminTab === 'users' && (
                   <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-4">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                       <div>
                         <h3 className="text-lg font-black text-[#F5D061]">
-                          👥 Usuários e Criadores Cadastrados na MYSTRA ({adminData.users?.length || 0})
+                          👥 Usuários e Criadores Cadastrados ({adminPagedData?.totalCount ?? (adminData.users?.length || 0)})
                         </h3>
                         <p className="text-xs text-[#A79EB8]">
-                          Contas reais cadastradas por usuários aparecem primeiro no topo. Aprove verificação, monetização (KYC) ou suspenda contas.
+                          Contas reais cadastradas aparecem primeiro. Use os filtros, busca e paginação abaixo.
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
                         {[
-                          { id: 'all', label: `Todos (${adminData.users?.length || 0})` },
+                          { id: 'all', label: `Todos (${(adminPagedData?.realCount ?? 0) + (adminPagedData?.demoCount ?? 0) || adminData.users?.length || 0})` },
                           {
                             id: 'real',
-                            label: `Contas Reais (${(adminData.users || []).filter((u: any) => !u.isDemoData).length})`,
+                            label: `Contas Reais (${adminPagedData?.realCount ?? (adminData.users || []).filter((u: any) => !u.isDemoData).length})`,
                           },
                           {
                             id: 'demo',
-                            label: `Demo (${(adminData.users || []).filter((u: any) => u.isDemoData).length})`,
+                            label: `Demo (${adminPagedData?.demoCount ?? (adminData.users || []).filter((u: any) => u.isDemoData).length})`,
                           },
                         ].map((flt) => (
                           <button
                             key={flt.id}
-                            onClick={() => setAdminUserOriginFilter(flt.id as any)}
+                            onClick={() => {
+                              const nextOrigin = flt.id as 'all' | 'real' | 'demo';
+                              setAdminUserOriginFilter(nextOrigin);
+                              setAdminUsersPage(1);
+                              fetchAdminUsersPage(1, nextOrigin, adminUserSearch, adminUsersPerPage);
+                            }}
                             className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                               adminUserOriginFilter === flt.id
                                 ? 'bg-[#D4AF37] text-black border-[#D4AF37]'
@@ -3676,10 +3977,29 @@ export default function MystraPlatformPage() {
                         <input
                           type="text"
                           value={adminUserSearch}
-                          onChange={(e) => setAdminUserSearch(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAdminUserSearch(val);
+                            setAdminUsersPage(1);
+                            fetchAdminUsersPage(1, adminUserOriginFilter, val, adminUsersPerPage);
+                          }}
                           placeholder="Filtrar por nome, @usuário, e-mail..."
-                          className="w-full sm:w-64 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2 text-xs text-white"
+                          className="w-full sm:w-56 bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-3.5 py-2 text-xs text-white"
                         />
+                        <select
+                          value={adminUsersPerPage}
+                          onChange={(e) => {
+                            const nextLimit = Number(e.target.value);
+                            setAdminUsersPerPage(nextLimit);
+                            setAdminUsersPage(1);
+                            fetchAdminUsersPage(1, adminUserOriginFilter, adminUserSearch, nextLimit);
+                          }}
+                          className="bg-[#1C142B] border border-[#D4AF37]/30 rounded-xl px-2.5 py-2 text-xs text-white"
+                        >
+                          <option value={6}>6 / página</option>
+                          <option value={10}>10 / página</option>
+                          <option value={20}>20 / página</option>
+                        </select>
                       </div>
                     </div>
 
@@ -3695,21 +4015,11 @@ export default function MystraPlatformPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-white/5">
-                          {[...(adminData.users || [])]
-                            .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
-                            .filter((u: any) => {
-                              if (adminUserOriginFilter === 'real' && u.isDemoData) return false;
-                              if (adminUserOriginFilter === 'demo' && !u.isDemoData) return false;
-                              const q = adminUserSearch.trim().toLowerCase();
-                              if (!q) return true;
-                              return (
-                                u.displayName?.toLowerCase().includes(q) ||
-                                u.username?.toLowerCase().includes(q) ||
-                                u.email?.toLowerCase().includes(q) ||
-                                u.tradition?.toLowerCase().includes(q)
-                              );
-                            })
-                            .map((u: any) => (
+                          {(adminPagedData?.users ||
+                            [...(adminData.users || [])]
+                              .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
+                              .slice(0, adminUsersPerPage)
+                          ).map((u: any) => (
                               <tr key={u.id}>
                                 <td className="py-3 pr-3">
                                   <div className="flex items-center gap-2.5">
@@ -3826,13 +4136,360 @@ export default function MystraPlatformPage() {
                         </tbody>
                       </table>
                     </div>
+
+                    {/* Barra de Paginação */}
+                    <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-3 border-t border-white/10 text-xs">
+                      <span className="text-[#A79EB8]">
+                        Página <strong className="text-[#F5D061]">{adminPagedData?.page || adminUsersPage}</strong> de{' '}
+                        <strong className="text-white">{adminPagedData?.totalPages || 1}</strong> •{' '}
+                        {adminPagedData?.totalCount ?? (adminData.users?.length || 0)} usuário(s) encontrado(s)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          disabled={(adminPagedData?.page || adminUsersPage) <= 1}
+                          onClick={() => {
+                            const prev = Math.max(1, (adminPagedData?.page || adminUsersPage) - 1);
+                            setAdminUsersPage(prev);
+                            fetchAdminUsersPage(prev, adminUserOriginFilter, adminUserSearch, adminUsersPerPage);
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-[#1C142B] border border-[#D4AF37]/30 text-white font-bold disabled:opacity-40"
+                        >
+                          ← Anterior
+                        </button>
+                        <button
+                          disabled={(adminPagedData?.page || adminUsersPage) >= (adminPagedData?.totalPages || 1)}
+                          onClick={() => {
+                            const next = Math.min(adminPagedData?.totalPages || 1, (adminPagedData?.page || adminUsersPage) + 1);
+                            setAdminUsersPage(next);
+                            fetchAdminUsersPage(next, adminUserOriginFilter, adminUserSearch, adminUsersPerPage);
+                          }}
+                          className="px-3.5 py-2 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold disabled:opacity-40"
+                        >
+                          Próxima →
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ABA DE CATÁLOGO ADMIN: PRESENTES VIRTUAIS & ITENS DO MARKETPLACE (CRIAR, EDITAR, REMOVER) */}
+                {adminTab === 'catalog' && (
+                  <div className="space-y-6">
+                    {/* CRUD de Presentes Virtuais */}
+                    <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-4">
+                      <div>
+                        <h3 className="text-lg font-black text-[#F5D061]">
+                          🎁 Gerenciar Presentes Virtuais ({adminGiftsList.length})
+                        </h3>
+                        <p className="text-xs text-[#A79EB8]">
+                          Crie novos presentes místicos, edite nome/emoji/valor em moedas ou remova presentes existentes.
+                        </p>
+                      </div>
+
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!token || !giftNameInput.trim()) return;
+                          const url = editingGiftId ? `${API_URL}/admin/gifts/${editingGiftId}` : `${API_URL}/admin/gifts`;
+                          const method = editingGiftId ? 'PATCH' : 'POST';
+                          const res = await fetch(url, {
+                            method,
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({
+                              name: giftNameInput.trim(),
+                              iconEmoji: giftEmojiInput.trim() || '🔮',
+                              coinCost: Number(giftCoinsInput) || 50,
+                              traditionCategory: giftCategoryInput.trim() || 'Universal',
+                            }),
+                          });
+                          if (res.ok) {
+                            notify(editingGiftId ? 'Presente atualizado!' : 'Novo presente criado na loja!');
+                            setEditingGiftId(null);
+                            setGiftNameInput('');
+                            setGiftEmojiInput('🔮');
+                            setGiftCoinsInput('100');
+                            refreshAllData();
+                          } else {
+                            const d = await safeJson(res);
+                            notify('Erro', d.error || 'Falha ao salvar presente.', 'error');
+                          }
+                        }}
+                        className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 bg-[#1C142B] p-4 rounded-2xl border border-[#D4AF37]/25"
+                      >
+                        <input
+                          type="text"
+                          value={giftNameInput}
+                          onChange={(e) => setGiftNameInput(e.target.value)}
+                          placeholder="Nome (ex: Coroa Dourada)"
+                          className="sm:col-span-2 bg-[#110D1A] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                          required
+                        />
+                        <input
+                          type="text"
+                          value={giftEmojiInput}
+                          onChange={(e) => setGiftEmojiInput(e.target.value)}
+                          placeholder="Emoji (ex: 👑)"
+                          className="bg-[#110D1A] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                          required
+                        />
+                        <input
+                          type="number"
+                          min="1"
+                          value={giftCoinsInput}
+                          onChange={(e) => setGiftCoinsInput(e.target.value)}
+                          placeholder="Moedas"
+                          className="bg-[#110D1A] border border-white/15 rounded-xl px-3 py-2 text-xs text-white"
+                          required
+                        />
+                        <div className="flex gap-1.5">
+                          <button
+                            type="submit"
+                            className="flex-1 py-2 px-3 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-xs"
+                          >
+                            {editingGiftId ? 'Salvar' : '+ Criar'}
+                          </button>
+                          {editingGiftId && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingGiftId(null);
+                                setGiftNameInput('');
+                              }}
+                              className="px-2.5 py-2 rounded-xl bg-white/10 text-white text-xs"
+                            >
+                              ✕
+                            </button>
+                          )}
+                        </div>
+                      </form>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {adminGiftsList.map((g: any) => (
+                          <div
+                            key={g.id}
+                            className={`bg-[#1C142B] border rounded-2xl p-3.5 flex items-center justify-between gap-2 ${
+                              g.isActive ? 'border-[#D4AF37]/30' : 'border-rose-500/30 opacity-60'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="text-2xl">{g.iconEmoji}</span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-white truncate">{g.name}</p>
+                                <p className="text-[11px] text-[#F5D061]">
+                                  {g.coinCost} coins (R$ {(g.baseValueCents / 100).toFixed(2)}) • {g.isActive ? 'Ativo' : 'Inativo'}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => {
+                                  setEditingGiftId(g.id);
+                                  setGiftNameInput(g.name);
+                                  setGiftEmojiInput(g.iconEmoji);
+                                  setGiftCoinsInput(String(g.coinCost));
+                                  setGiftCategoryInput(g.traditionCategory || 'Universal');
+                                }}
+                                className="p-1.5 rounded-lg bg-[#2E1065] text-[#F5D061]"
+                                title="Editar presente"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={async () => {
+                                  if (!token) return;
+                                  const res = await fetch(`${API_URL}/admin/gifts/${g.id}`, {
+                                    method: 'DELETE',
+                                    headers: { Authorization: `Bearer ${token}` },
+                                  });
+                                  if (res.ok) {
+                                    notify('Presente removido/desativado.');
+                                    refreshAllData();
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg bg-rose-950 text-rose-300"
+                                title="Remover presente"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* CRUD de Itens do Marketplace & Consultas */}
+                    <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h3 className="text-lg font-black text-[#F5D061]">
+                            🛍️ Gerenciar Itens do Marketplace &amp; Consultas ({adminCatalog.products.length + adminCatalog.services.length})
+                          </h3>
+                          <p className="text-xs text-[#A79EB8]">
+                            Edite preço/título/estoque, adicione novos itens ou remova qualquer anúncio da loja.
+                          </p>
+                        </div>
+                        <button
+                          onClick={() => setSellModalOpen(true)}
+                          className="px-4 py-2 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-xs"
+                        >
+                          + Criar Novo Item / Consulta
+                        </button>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        {adminCatalog.products.map((prod: any) => (
+                          <div
+                            key={prod.id}
+                            className={`bg-[#1C142B] border rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                              prod.isActive ? 'border-white/10' : 'border-rose-500/30 opacity-60'
+                            }`}
+                          >
+                            {editingCatalogProdId === prod.id ? (
+                              <div className="flex-1 flex flex-wrap gap-2 items-center">
+                                <input
+                                  type="text"
+                                  value={catProdTitle}
+                                  onChange={(e) => setCatProdTitle(e.target.value)}
+                                  className="flex-1 min-w-[180px] bg-[#110D1A] border border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <input
+                                  type="number"
+                                  step="0.5"
+                                  value={catProdPriceReais}
+                                  onChange={(e) => setCatProdPriceReais(e.target.value)}
+                                  className="w-24 bg-[#110D1A] border border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <input
+                                  type="number"
+                                  value={catProdStock}
+                                  onChange={(e) => setCatProdStock(e.target.value)}
+                                  className="w-20 bg-[#110D1A] border border-[#D4AF37] rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <button
+                                  onClick={async () => {
+                                    if (!token) return;
+                                    const res = await fetch(`${API_URL}/marketplace/products/${prod.id}`, {
+                                      method: 'PATCH',
+                                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                      body: JSON.stringify({
+                                        title: catProdTitle,
+                                        priceCents: Math.round((parseFloat(catProdPriceReais) || 1) * 100),
+                                        stockQuantity: Number(catProdStock) || 0,
+                                      }),
+                                    });
+                                    if (res.ok) {
+                                      setEditingCatalogProdId(null);
+                                      notify('Item atualizado no Marketplace!');
+                                      refreshAllData();
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-500 text-black font-bold text-xs"
+                                >
+                                  Salvar
+                                </button>
+                                <button
+                                  onClick={() => setEditingCatalogProdId(null)}
+                                  className="px-2.5 py-1.5 rounded-lg bg-white/10 text-white text-xs"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            ) : (
+                              <>
+                                <div>
+                                  <p className="text-xs font-bold text-white">
+                                    {prod.title}{' '}
+                                    {!prod.isActive && <span className="text-rose-400">(Inativo)</span>}
+                                  </p>
+                                  <p className="text-[11px] text-[#A79EB8]">
+                                    Vendedor: @{prod.seller?.username} • R$ {(prod.priceCents / 100).toFixed(2)} • Estoque: {prod.stockQuantity}
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <button
+                                    onClick={() => {
+                                      setEditingCatalogProdId(prod.id);
+                                      setCatProdTitle(prod.title);
+                                      setCatProdPriceReais((prod.priceCents / 100).toFixed(2));
+                                      setCatProdStock(String(prod.stockQuantity));
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-[#2E1065] text-[#F5D061] font-bold text-[11px]"
+                                  >
+                                    Editar
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      if (!token) return;
+                                      const res = await fetch(`${API_URL}/marketplace/products/${prod.id}`, {
+                                        method: 'DELETE',
+                                        headers: { Authorization: `Bearer ${token}` },
+                                      });
+                                      if (res.ok) {
+                                        notify('Item removido/desativado do Marketplace.');
+                                        refreshAllData();
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 rounded-lg bg-rose-950 text-rose-300 font-bold text-[11px]"
+                                  >
+                                    Remover
+                                  </button>
+                                </div>
+                              </>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
 
                 {/* ABA DE CONFIGURAÇÃO INDIVIDUAL DE COMISSÕES (SEM FIXAR 16%!) */}
                 {adminTab === 'commissions' && (
-                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6">
-                    <div className="mb-4">
+                  <div className="bg-[#110D1A] border border-[#D4AF37]/40 rounded-2xl p-6 space-y-5">
+                    <div className="bg-gradient-to-r from-[#2E1065] to-[#1A1228] border border-[#D4AF37] rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-black text-[#F5D061]">
+                          💰 Definir Porcentagem Única para Todo o Marketplace
+                        </h4>
+                        <p className="text-xs text-[#D1C7E0]">
+                          Aplique de uma só vez a sua taxa (%) em tudo que for vendido na loja (produtos físicos, digitais, livros, cursos e consultas).
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min="0"
+                          max="95"
+                          value={bulkMarketplacePercent}
+                          onChange={(e) => setBulkMarketplacePercent(e.target.value)}
+                          className="w-24 bg-[#110D1A] border border-[#D4AF37] rounded-xl px-3 py-2 text-xs text-white font-bold"
+                        />
+                        <button
+                          onClick={async () => {
+                            if (!token) return;
+                            const bps = Math.round((parseFloat(bulkMarketplacePercent) || 0) * 100);
+                            const res = await fetch(`${API_URL}/admin/commission-rules/marketplace-bulk`, {
+                              method: 'PUT',
+                              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                              body: JSON.stringify({ percentageBps: bps }),
+                            });
+                            if (res.ok) {
+                              notify(
+                                `Taxa do Marketplace atualizada para ${bulkMarketplacePercent}%!`,
+                                'Todas as vendas de produtos e consultas já usam essa porcentagem.'
+                              );
+                              refreshAllData();
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl mystra-gold-gradient text-[#06040A] font-extrabold text-xs"
+                        >
+                          Aplicar % em Tudo
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
                       <h3 className="text-lg font-black text-[#F5D061]">
                         ⚙️ Configuração Dinâmica de Comissões da MYSTRA (Sem Fixar 16%)
                       </h3>

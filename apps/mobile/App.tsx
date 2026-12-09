@@ -175,6 +175,15 @@ function MystraMobileContent() {
   const [adminLoading, setAdminLoading] = useState<boolean>(false);
   const [adminUserFilter, setAdminUserFilter] = useState<'real' | 'all'>('all');
   const [adminSearch, setAdminSearch] = useState<string>('');
+  const [adminUserPage, setAdminUserPage] = useState<number>(1);
+  const [adminCatalog, setAdminCatalog] = useState<{ products: any[]; gifts: any[] }>({ products: [], gifts: [] });
+  const [adminNewGiftName, setAdminNewGiftName] = useState<string>('');
+  const [adminNewGiftEmoji, setAdminNewGiftEmoji] = useState<string>('🔮');
+  const [adminNewGiftCoins, setAdminNewGiftCoins] = useState<string>('100');
+  const [adminBulkPercent, setAdminBulkPercent] = useState<string>('15');
+  const [marketSellOpen, setMarketSellOpen] = useState<boolean>(false);
+  const [sellTitleMob, setSellTitleMob] = useState<string>('');
+  const [sellPriceMob, setSellPriceMob] = useState<string>('59.90');
 
   // Modais e Formulários
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
@@ -269,17 +278,20 @@ function MystraMobileContent() {
       setShowSlowNotice(false);
       setLoading(false);
 
-      // Carrega os demais módulos em paralelo sem travar a abertura do Feed
-      const [livesR, giftsR, marketR, commR] = await Promise.allSettled([
+      // Carrega os demais módulos em paralelo sem travar a abertura do Feed (Marketplace exige login)
+      const [livesR, giftsR, commR] = await Promise.allSettled([
         fetchJsonWithTimeout(`${API_BASE}/lives`, {}, 20000),
         fetchJsonWithTimeout(`${API_BASE}/gifts`, {}, 20000),
-        fetchJsonWithTimeout(`${API_BASE}/marketplace/products`, {}, 20000),
         fetchJsonWithTimeout(`${API_BASE}/communities`, {}, 20000),
       ]);
       if (livesR.status === 'fulfilled') setLives(livesR.value.lives || []);
       if (giftsR.status === 'fulfilled') setGifts(giftsR.value.gifts || []);
-      if (marketR.status === 'fulfilled') setProducts(marketR.value.products || []);
       if (commR.status === 'fulfilled') setCommunities(commR.value.communities || []);
+      if (token) {
+        loadMarketplaceData(token);
+      } else {
+        setProducts([]);
+      }
     } catch (err) {
       console.warn('Falha ao conectar com API MYSTRA:', err);
       setConnectionState('error');
@@ -306,16 +318,37 @@ function MystraMobileContent() {
     }
   }
 
+  async function loadMarketplaceData(activeToken = token) {
+    if (!activeToken) {
+      setProducts([]);
+      return;
+    }
+    try {
+      const data = await fetchJsonWithTimeout(
+        `${API_BASE}/marketplace/products`,
+        { headers: { Authorization: `Bearer ${activeToken}` } },
+        20000
+      );
+      setProducts(data.products || []);
+    } catch {
+      // silencioso
+    }
+  }
+
   async function loadAdminDashboard(activeToken = token) {
     if (!activeToken) return;
     setAdminLoading(true);
     try {
-      const data = await fetchJsonWithTimeout(
-        `${API_BASE}/admin/dashboard`,
-        { headers: { Authorization: `Bearer ${activeToken}` } },
-        20000
-      );
-      setAdminDashboard(data);
+      const [dashRes, giftsRes, catRes] = await Promise.allSettled([
+        fetchJsonWithTimeout(`${API_BASE}/admin/dashboard`, { headers: { Authorization: `Bearer ${activeToken}` } }, 20000),
+        fetchJsonWithTimeout(`${API_BASE}/admin/gifts`, { headers: { Authorization: `Bearer ${activeToken}` } }, 20000),
+        fetchJsonWithTimeout(`${API_BASE}/admin/catalog`, { headers: { Authorization: `Bearer ${activeToken}` } }, 20000),
+      ]);
+      if (dashRes.status === 'fulfilled') setAdminDashboard(dashRes.value);
+      setAdminCatalog({
+        gifts: giftsRes.status === 'fulfilled' ? giftsRes.value.gifts || [] : [],
+        products: catRes.status === 'fulfilled' ? catRes.value.products || [] : [],
+      });
     } catch {
       // silencioso se não for admin
     } finally {
@@ -362,6 +395,7 @@ function MystraMobileContent() {
       setCurrentUser(data.user);
       setWalletData(data.user.wallet);
       setAuthModalOpen(false);
+      loadMarketplaceData(data.token);
       if (isStaffRole(data.user?.role)) {
         loadAdminDashboard(data.token);
         setActiveTab('admin');
@@ -419,6 +453,7 @@ function MystraMobileContent() {
       setPixKeyInput(data.user.pixKey || '');
       setAuthModalOpen(false);
       setPassword('');
+      loadMarketplaceData(data.token);
       const staff = isStaffRole(data.user?.role);
       if (staff) {
         loadAdminDashboard(data.token);
@@ -442,6 +477,7 @@ function MystraMobileContent() {
     setCurrentUser(null);
     setWalletData(null);
     setAdminDashboard(null);
+    setProducts([]);
     if (activeTab === 'admin') setActiveTab('feed');
     Alert.alert('Sessão encerrada', 'Você saiu da sua conta MYSTRA.');
   }
@@ -1148,49 +1184,132 @@ function MystraMobileContent() {
             </View>
           )}
 
-          {/* ABA 5: MARKETPLACE */}
+          {/* ABA 5: MARKETPLACE (EXIGE CONTA CADASTRADA E É ABERTO PARA TODOS COMPRAREM/VENDEREM) */}
           {activeTab === 'market' && (
             <View>
               <Text style={styles.sectionTitle}>Marketplace & Oráculos</Text>
-              <Text style={styles.sectionSub}>Livros, baralhos, búzios, cursos e artesanato</Text>
-              {products.map((prod) => (
-                <View key={prod.id} style={styles.card}>
-                  <Text style={styles.traditionMini}>{prod.category}</Text>
-                  <Text style={styles.cardTitle}>{prod.title}</Text>
-                  <Text style={styles.cardSub}>{prod.tradition}</Text>
-                  <View style={styles.marketFooter}>
-                    <Text style={styles.goldPrice}>R$ {(prod.priceCents / 100).toFixed(2)}</Text>
-                    <TouchableOpacity
-                      style={styles.outlineGoldBtn}
-                      onPress={async () => {
-                        if (!token) {
-                          setAuthModalOpen(true);
-                          return;
-                        }
-                        const res = await fetch(`${API_BASE}/marketplace/orders`, {
-                          method: 'POST',
-                          headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${token}`,
-                          },
-                          body: JSON.stringify({ productId: prod.id, quantity: 1, paymentMethod: 'PIX' }),
-                        });
-                        const data = await res.json();
-                        if (res.ok) {
-                          Alert.alert(
-                            'Pedido Confirmado',
-                            `Compra registrada! Comissão MYSTRA calculada automaticamente: R$ ${(data.commissionBreakdown.platformCommissionCents / 100).toFixed(2)}.`
-                          );
-                        } else {
-                          Alert.alert('Aviso', data.error || 'Erro ao comprar.');
-                        }
-                      }}
-                    >
-                      <Text style={styles.outlineGoldBtnText}>Comprar</Text>
-                    </TouchableOpacity>
-                  </View>
+              <Text style={styles.sectionSub}>
+                Aberto a todos os membros cadastrados: compre e venda seus produtos com split automático MYSTRA.
+              </Text>
+              {!currentUser ? (
+                <View style={styles.card}>
+                  <Ionicons name="lock-closed-outline" size={32} color="#F5D061" style={{ marginBottom: 8 }} />
+                  <Text style={styles.cardTitle}>Exclusivo para Contas Cadastradas</Text>
+                  <Text style={styles.cardSub}>
+                    Entre ou crie sua conta gratuita para comprar ou anunciar produtos no Marketplace MYSTRA.
+                  </Text>
+                  <TouchableOpacity
+                    style={[styles.goldPrimaryBtn, { marginTop: 14 }]}
+                    onPress={() => setAuthModalOpen(true)}
+                  >
+                    <Ionicons name="log-in-outline" size={18} color="#06040A" />
+                    <Text style={styles.goldPrimaryBtnText}>Entrar ou Criar Conta</Text>
+                  </TouchableOpacity>
                 </View>
-              ))}
+              ) : (
+                <>
+                  <TouchableOpacity
+                    style={[styles.goldPrimaryBtn, { marginBottom: 14 }]}
+                    onPress={() => setMarketSellOpen((v) => !v)}
+                  >
+                    <Ionicons name="add-circle-outline" size={18} color="#06040A" />
+                    <Text style={styles.goldPrimaryBtnText}>
+                      {marketSellOpen ? 'Fechar Anúncio' : '+ Anunciar Produto para Vender'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {marketSellOpen && (
+                    <View style={styles.card}>
+                      <Text style={styles.cardTitle}>Anunciar Novo Produto</Text>
+                      <Text style={styles.inputLabel}>Título do Produto</Text>
+                      <TextInput
+                        value={sellTitleMob}
+                        onChangeText={setSellTitleMob}
+                        placeholder="Ex: Baralho Tarot Dourado, Vela Ritual..."
+                        placeholderTextColor="#7A6E94"
+                        style={styles.input}
+                      />
+                      <Text style={styles.inputLabel}>Preço (R$)</Text>
+                      <TextInput
+                        value={sellPriceMob}
+                        onChangeText={setSellPriceMob}
+                        keyboardType="numeric"
+                        style={styles.input}
+                      />
+                      <TouchableOpacity
+                        style={styles.goldPrimaryBtn}
+                        onPress={async () => {
+                          if (!sellTitleMob.trim()) {
+                            Alert.alert('Aviso', 'Informe o título do produto.');
+                            return;
+                          }
+                          const priceCents = Math.round((parseFloat(sellPriceMob) || 1) * 100);
+                          try {
+                            await fetchJsonWithTimeout(
+                              `${API_BASE}/marketplace/products`,
+                              {
+                                method: 'POST',
+                                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                body: JSON.stringify({ title: sellTitleMob.trim(), priceCents }),
+                              },
+                              20000
+                            );
+                            setSellTitleMob('');
+                            setMarketSellOpen(false);
+                            Alert.alert('Publicado!', 'Seu item já está disponível no Marketplace!');
+                            loadMarketplaceData();
+                          } catch (err: any) {
+                            Alert.alert('Erro', err?.message || 'Não foi possível anunciar.');
+                          }
+                        }}
+                      >
+                        <Text style={styles.goldPrimaryBtnText}>Publicar na Loja</Text>
+                      </TouchableOpacity>
+                    </View>
+                  )}
+
+                  {products.map((prod) => (
+                    <View key={prod.id} style={styles.card}>
+                      <Text style={styles.traditionMini}>{prod.category}</Text>
+                      <Text style={styles.cardTitle}>{prod.title}</Text>
+                      <Text style={styles.cardSub}>
+                        @{prod.seller?.username || 'mystra'} • {prod.tradition}
+                      </Text>
+                      <View style={styles.marketFooter}>
+                        <Text style={styles.goldPrice}>R$ {(prod.priceCents / 100).toFixed(2)}</Text>
+                        <TouchableOpacity
+                          style={styles.outlineGoldBtn}
+                          onPress={async () => {
+                            if (!token) {
+                              setAuthModalOpen(true);
+                              return;
+                            }
+                            const res = await fetch(`${API_BASE}/marketplace/orders`, {
+                              method: 'POST',
+                              headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`,
+                              },
+                              body: JSON.stringify({ productId: prod.id, quantity: 1, paymentMethod: 'PIX' }),
+                            });
+                            const data = await res.json();
+                            if (res.ok) {
+                              Alert.alert(
+                                'Pedido Confirmado',
+                                `Compra registrada! Comissão MYSTRA calculada automaticamente: R$ ${(data.commissionBreakdown.platformCommissionCents / 100).toFixed(2)}.`
+                              );
+                            } else {
+                              Alert.alert('Aviso', data.error || 'Erro ao comprar.');
+                            }
+                          }}
+                        >
+                          <Text style={styles.outlineGoldBtnText}>Comprar</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
+                </>
+              )}
             </View>
           )}
 
@@ -1380,80 +1499,252 @@ function MystraMobileContent() {
 
                   <TextInput
                     value={adminSearch}
-                    onChangeText={setAdminSearch}
+                    onChangeText={(txt) => {
+                      setAdminSearch(txt);
+                      setAdminUserPage(1);
+                    }}
                     placeholder="Buscar usuário por nome, @username ou e-mail..."
                     placeholderTextColor="#7A6E94"
                     style={styles.input}
                   />
 
-                  {[...(adminDashboard.users || [])]
-                    .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
-                    .filter((u: any) => {
-                      if (adminUserFilter === 'real' && u.isDemoData) return false;
-                      const q = adminSearch.trim().toLowerCase();
-                      if (!q) return true;
-                      return (
-                        u.displayName?.toLowerCase().includes(q) ||
-                        u.username?.toLowerCase().includes(q) ||
-                        u.email?.toLowerCase().includes(q)
-                      );
-                    })
-                    .map((u: any) => (
-                      <View key={u.id} style={styles.card}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <Text style={styles.traditionMini}>
-                            {u.isDemoData ? '[DEMO]' : 'CONTA REAL'} • {u.role} • {u.status}
-                          </Text>
-                          <Text style={{ color: '#F5D061', fontSize: 11, fontWeight: '700' }}>
-                            {u.wallet?.coinBalance || 0} coins
-                          </Text>
-                        </View>
-                        <Text style={styles.cardTitle}>
-                          {u.displayName} {u.isVerified ? '✓' : ''}
-                        </Text>
-                        <Text style={styles.cardSub}>@{u.username} • {u.email}</Text>
-                        <Text style={styles.cardSub}>
-                          Tradição: {u.tradition || 'Universal'} • KYC: {u.kycStatus}
-                        </Text>
-                        {u.role !== 'OWNER' && (
-                          <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
-                            <TouchableOpacity
-                              style={styles.outlineGoldBtn}
-                              onPress={() =>
-                                handleAdminManageUser(
-                                  u.id,
-                                  { isVerified: !u.isVerified, kycStatus: !u.isVerified ? 'APPROVED' : u.kycStatus },
-                                  !u.isVerified ? `@${u.username} verificado!` : `Selo removido de @${u.username}.`
-                                )
-                              }
-                            >
-                              <Text style={styles.outlineGoldBtnText}>
-                                {u.isVerified ? 'Remover Selo' : 'Verificar / KYC'}
+                  {(() => {
+                    const filteredUsers = [...(adminDashboard.users || [])]
+                      .sort((a: any, b: any) => Number(Boolean(a.isDemoData)) - Number(Boolean(b.isDemoData)))
+                      .filter((u: any) => {
+                        if (adminUserFilter === 'real' && u.isDemoData) return false;
+                        const q = adminSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          u.displayName?.toLowerCase().includes(q) ||
+                          u.username?.toLowerCase().includes(q) ||
+                          u.email?.toLowerCase().includes(q)
+                        );
+                      });
+                    const perPage = 5;
+                    const totalPages = Math.max(1, Math.ceil(filteredUsers.length / perPage));
+                    const safePage = Math.min(adminUserPage, totalPages);
+                    const pagedUsers = filteredUsers.slice((safePage - 1) * perPage, safePage * perPage);
+                    return (
+                      <>
+                        {pagedUsers.map((u: any) => (
+                          <View key={u.id} style={styles.card}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text style={styles.traditionMini}>
+                                {u.isDemoData ? '[DEMO]' : 'CONTA REAL'} • {u.role} • {u.status}
                               </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                              style={[styles.outlineGoldBtn, { borderColor: u.status === 'ACTIVE' ? '#F43F5E' : '#34D399' }]}
-                              onPress={() =>
-                                handleAdminManageUser(
-                                  u.id,
-                                  { status: u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' },
-                                  u.status === 'ACTIVE' ? `@${u.username} suspenso.` : `@${u.username} reativado.`
-                                )
-                              }
-                            >
-                              <Text
-                                style={[
-                                  styles.outlineGoldBtnText,
-                                  { color: u.status === 'ACTIVE' ? '#FB7185' : '#34D399' },
-                                ]}
-                              >
-                                {u.status === 'ACTIVE' ? 'Suspender' : 'Reativar'}
+                              <Text style={{ color: '#F5D061', fontSize: 11, fontWeight: '700' }}>
+                                {u.wallet?.coinBalance || 0} coins
                               </Text>
-                            </TouchableOpacity>
+                            </View>
+                            <Text style={styles.cardTitle}>
+                              {u.displayName} {u.isVerified ? '✓' : ''}
+                            </Text>
+                            <Text style={styles.cardSub}>@{u.username} • {u.email}</Text>
+                            <Text style={styles.cardSub}>
+                              Tradição: {u.tradition || 'Universal'} • KYC: {u.kycStatus}
+                            </Text>
+                            {u.role !== 'OWNER' && (
+                              <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                                <TouchableOpacity
+                                  style={styles.outlineGoldBtn}
+                                  onPress={() =>
+                                    handleAdminManageUser(
+                                      u.id,
+                                      { isVerified: !u.isVerified, kycStatus: !u.isVerified ? 'APPROVED' : u.kycStatus },
+                                      !u.isVerified ? `@${u.username} verificado!` : `Selo removido de @${u.username}.`
+                                    )
+                                  }
+                                >
+                                  <Text style={styles.outlineGoldBtnText}>
+                                    {u.isVerified ? 'Remover Selo' : 'Verificar / KYC'}
+                                  </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={[styles.outlineGoldBtn, { borderColor: u.status === 'ACTIVE' ? '#F43F5E' : '#34D399' }]}
+                                  onPress={() =>
+                                    handleAdminManageUser(
+                                      u.id,
+                                      { status: u.status === 'ACTIVE' ? 'SUSPENDED' : 'ACTIVE' },
+                                      u.status === 'ACTIVE' ? `@${u.username} suspenso.` : `@${u.username} reativado.`
+                                    )
+                                  }
+                                >
+                                  <Text
+                                    style={[
+                                      styles.outlineGoldBtnText,
+                                      { color: u.status === 'ACTIVE' ? '#FB7185' : '#34D399' },
+                                    ]}
+                                  >
+                                    {u.status === 'ACTIVE' ? 'Suspender' : 'Reativar'}
+                                  </Text>
+                                </TouchableOpacity>
+                              </View>
+                            )}
                           </View>
-                        )}
+                        ))}
+                        <View style={[styles.pickerRow, { alignItems: 'center', marginBottom: 18 }]}>
+                          <TouchableOpacity
+                            style={[styles.outlineGoldBtn, safePage <= 1 && { opacity: 0.4 }]}
+                            disabled={safePage <= 1}
+                            onPress={() => setAdminUserPage((p) => Math.max(1, p - 1))}
+                          >
+                            <Text style={styles.outlineGoldBtnText}>← Anterior</Text>
+                          </TouchableOpacity>
+                          <Text style={{ color: '#F5D061', fontSize: 12, fontWeight: '700' }}>
+                            Página {safePage} / {totalPages}
+                          </Text>
+                          <TouchableOpacity
+                            style={[styles.outlineGoldBtn, safePage >= totalPages && { opacity: 0.4 }]}
+                            disabled={safePage >= totalPages}
+                            onPress={() => setAdminUserPage((p) => Math.min(totalPages, p + 1))}
+                          >
+                            <Text style={styles.outlineGoldBtnText}>Próxima →</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </>
+                    );
+                  })()}
+
+                  {/* TAXA ÚNICA DO MARKETPLACE + CRUD RÁPIDO DE PRESENTES E ITENS */}
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Porcentagem do Marketplace (%)</Text>
+                    <Text style={styles.cardSub}>Defina sua taxa (%) aplicada em tudo que for vendido na loja:</Text>
+                    <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+                      <TextInput
+                        value={adminBulkPercent}
+                        onChangeText={setAdminBulkPercent}
+                        keyboardType="numeric"
+                        style={[styles.input, { flex: 1, marginBottom: 0 }]}
+                      />
+                      <TouchableOpacity
+                        style={[styles.goldPrimaryBtn, { paddingHorizontal: 18 }]}
+                        onPress={async () => {
+                          try {
+                            const bps = Math.round((parseFloat(adminBulkPercent) || 0) * 100);
+                            await fetchJsonWithTimeout(
+                              `${API_BASE}/admin/commission-rules/marketplace-bulk`,
+                              {
+                                method: 'PUT',
+                                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                body: JSON.stringify({ percentageBps: bps }),
+                              },
+                              20000
+                            );
+                            Alert.alert('MYSTRA', `Taxa do Marketplace atualizada para ${adminBulkPercent}%!`);
+                          } catch (err: any) {
+                            Alert.alert('Erro', err?.message || 'Falha ao salvar taxa.');
+                          }
+                        }}
+                      >
+                        <Text style={styles.goldPrimaryBtnText}>Aplicar</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Criar Novo Presente Virtual</Text>
+                    <TextInput
+                      value={adminNewGiftName}
+                      onChangeText={setAdminNewGiftName}
+                      placeholder="Nome (ex: Coroa Mística)"
+                      placeholderTextColor="#7A6E94"
+                      style={styles.input}
+                    />
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput
+                        value={adminNewGiftEmoji}
+                        onChangeText={setAdminNewGiftEmoji}
+                        placeholder="Emoji"
+                        placeholderTextColor="#7A6E94"
+                        style={[styles.input, { flex: 1 }]}
+                      />
+                      <TextInput
+                        value={adminNewGiftCoins}
+                        onChangeText={setAdminNewGiftCoins}
+                        keyboardType="numeric"
+                        placeholder="Moedas"
+                        placeholderTextColor="#7A6E94"
+                        style={[styles.input, { flex: 1 }]}
+                      />
+                    </View>
+                    <TouchableOpacity
+                      style={styles.goldPrimaryBtn}
+                      onPress={async () => {
+                        if (!adminNewGiftName.trim()) return;
+                        try {
+                          await fetchJsonWithTimeout(
+                            `${API_BASE}/admin/gifts`,
+                            {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                              body: JSON.stringify({
+                                name: adminNewGiftName.trim(),
+                                iconEmoji: adminNewGiftEmoji.trim() || '🔮',
+                                coinCost: Number(adminNewGiftCoins) || 100,
+                              }),
+                            },
+                            20000
+                          );
+                          setAdminNewGiftName('');
+                          Alert.alert('Criado!', 'Novo presente adicionado à loja.');
+                          loadAdminDashboard();
+                          loadPublicData();
+                        } catch (err: any) {
+                          Alert.alert('Erro', err?.message || 'Não foi possível criar.');
+                        }
+                      }}
+                    >
+                      <Text style={styles.goldPrimaryBtnText}>+ Adicionar Presente</Text>
+                    </TouchableOpacity>
+                  </View>
+
+                  {adminCatalog.gifts.map((g: any) => (
+                    <View key={g.id} style={styles.card}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={styles.cardTitle}>
+                          {g.iconEmoji} {g.name} ({g.coinCost} coins)
+                        </Text>
+                        <TouchableOpacity
+                          onPress={async () => {
+                            await fetchJsonWithTimeout(
+                              `${API_BASE}/admin/gifts/${g.id}`,
+                              { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+                              20000
+                            );
+                            loadAdminDashboard();
+                            loadPublicData();
+                          }}
+                        >
+                          <Text style={{ color: '#FB7185', fontWeight: '700', fontSize: 12 }}>Remover</Text>
+                        </TouchableOpacity>
                       </View>
-                    ))}
+                    </View>
+                  ))}
+
+                  {adminCatalog.products.map((prod: any) => (
+                    <View key={prod.id} style={styles.card}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View style={{ flex: 1, paddingRight: 10 }}>
+                          <Text style={styles.cardTitle}>{prod.title}</Text>
+                          <Text style={styles.cardSub}>R$ {(prod.priceCents / 100).toFixed(2)}</Text>
+                        </View>
+                        <TouchableOpacity
+                          onPress={async () => {
+                            await fetchJsonWithTimeout(
+                              `${API_BASE}/marketplace/products/${prod.id}`,
+                              { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } },
+                              20000
+                            );
+                            loadAdminDashboard();
+                            loadMarketplaceData();
+                          }}
+                        >
+                          <Text style={{ color: '#FB7185', fontWeight: '700', fontSize: 12 }}>Remover</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  ))}
                 </>
               ) : (
                 <View style={styles.card}>

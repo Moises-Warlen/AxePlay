@@ -1419,7 +1419,8 @@ app.post('/api/gifts/send', requireAuth, async (req: AuthenticatedRequest, res: 
 // ============================================================================
 // 4. MARKETPLACE, SERVIÇOS (CONSULTAS/ORÁCULOS), ASSINATURAS E CARTEIRA PIX
 // ============================================================================
-app.get('/api/marketplace/products', async (req: Request, res: Response) => {
+// Marketplace aberto a todos os usuários cadastrados (exige conta ativa/login)
+app.get('/api/marketplace/products', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
   const { category, search } = req.query;
   const where: any = { isActive: true };
   if (category && category !== 'Todos') {
@@ -1439,6 +1440,82 @@ app.get('/api/marketplace/products', async (req: Request, res: Response) => {
     orderBy: { salesCount: 'desc' },
   });
   res.json({ products });
+});
+
+app.patch('/api/marketplace/products/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const productId = String(req.params.id);
+    const existing = await prisma.product.findUnique({ where: { id: productId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    const isStaff = ['OWNER', 'ADMIN'].includes(req.user!.role);
+    if (existing.sellerId !== req.user!.userId && !isStaff) {
+      res.status(403).json({ error: 'Sem permissão para editar este item.' });
+      return;
+    }
+
+    const { title, description, productType, category, tradition, priceCents, stockQuantity, isDigital, imageUrl, isActive } =
+      req.body;
+    const updated = await prisma.product.update({
+      where: { id: productId },
+      data: {
+        title: title !== undefined ? String(title).trim() : existing.title,
+        description: description !== undefined ? String(description) : existing.description,
+        productType: productType ?? existing.productType,
+        category: category ?? existing.category,
+        tradition: tradition ?? existing.tradition,
+        priceCents: priceCents !== undefined ? Math.max(100, Number(priceCents)) : existing.priceCents,
+        stockQuantity: stockQuantity !== undefined ? Math.max(0, Number(stockQuantity)) : existing.stockQuantity,
+        isDigital: isDigital !== undefined ? Boolean(isDigital) : existing.isDigital,
+        imageUrl: imageUrl !== undefined ? imageUrl : existing.imageUrl,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      },
+    });
+    if (isStaff) {
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user!.userId,
+          actorRole: req.user!.role,
+          action: 'ADMIN_UPDATE_PRODUCT',
+          entityType: 'Product',
+          entityId: updated.id,
+          newValue: JSON.stringify({ title: updated.title, priceCents: updated.priceCents, isActive: updated.isActive }),
+        },
+      });
+    }
+    res.json({ product: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/marketplace/products/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const productId = String(req.params.id);
+    const existing = await prisma.product.findUnique({ where: { id: productId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Produto não encontrado.' });
+      return;
+    }
+    const isStaff = ['OWNER', 'ADMIN'].includes(req.user!.role);
+    if (existing.sellerId !== req.user!.userId && !isStaff) {
+      res.status(403).json({ error: 'Sem permissão para remover este item.' });
+      return;
+    }
+
+    const ordersCount = await prisma.marketplaceOrder.count({ where: { productId } });
+    if (ordersCount > 0) {
+      const deactivated = await prisma.product.update({ where: { id: productId }, data: { isActive: false } });
+      res.json({ removed: true, deactivated: true, product: deactivated });
+      return;
+    }
+    await prisma.product.delete({ where: { id: productId } });
+    res.json({ removed: true, deactivated: false });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/marketplace/products', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -1592,8 +1669,8 @@ app.post('/api/marketplace/orders', requireAuth, async (req: AuthenticatedReques
   }
 });
 
-// Serviços e Consultas Oraculares (Tarot, Búzios, Mapa Astral)
-app.get('/api/services', async (_req: Request, res: Response) => {
+// Serviços e Consultas Oraculares (Tarot, Búzios, Mapa Astral) — exige conta cadastrada
+app.get('/api/services', requireAuth, async (_req: AuthenticatedRequest, res: Response) => {
   const services = await prisma.serviceOffering.findMany({
     where: { isActive: true },
     include: {
@@ -1601,6 +1678,64 @@ app.get('/api/services', async (_req: Request, res: Response) => {
     },
   });
   res.json({ services });
+});
+
+app.patch('/api/services/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const serviceId = String(req.params.id);
+    const existing = await prisma.serviceOffering.findUnique({ where: { id: serviceId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Consulta/serviço não encontrado.' });
+      return;
+    }
+    const isStaff = ['OWNER', 'ADMIN'].includes(req.user!.role);
+    if (existing.hostId !== req.user!.userId && !isStaff) {
+      res.status(403).json({ error: 'Sem permissão para editar este serviço.' });
+      return;
+    }
+    const { title, description, category, tradition, durationMinutes, priceCents, isActive } = req.body;
+    const updated = await prisma.serviceOffering.update({
+      where: { id: serviceId },
+      data: {
+        title: title !== undefined ? String(title).trim() : existing.title,
+        description: description !== undefined ? String(description) : existing.description,
+        category: category ?? existing.category,
+        tradition: tradition ?? existing.tradition,
+        durationMinutes: durationMinutes !== undefined ? Math.max(15, Number(durationMinutes)) : existing.durationMinutes,
+        priceCents: priceCents !== undefined ? Math.max(100, Number(priceCents)) : existing.priceCents,
+        isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+      },
+    });
+    res.json({ service: updated });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/services/:id', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const serviceId = String(req.params.id);
+    const existing = await prisma.serviceOffering.findUnique({ where: { id: serviceId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Consulta/serviço não encontrado.' });
+      return;
+    }
+    const isStaff = ['OWNER', 'ADMIN'].includes(req.user!.role);
+    if (existing.hostId !== req.user!.userId && !isStaff) {
+      res.status(403).json({ error: 'Sem permissão para remover este serviço.' });
+      return;
+    }
+    const bookingsCount = await prisma.serviceBooking.count({ where: { serviceId } });
+    if (bookingsCount > 0) {
+      const deactivated = await prisma.serviceOffering.update({ where: { id: serviceId }, data: { isActive: false } });
+      res.json({ removed: true, deactivated: true, service: deactivated });
+      return;
+    }
+    await prisma.serviceOffering.delete({ where: { id: serviceId } });
+    res.json({ removed: true, deactivated: false });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/services', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -2310,6 +2445,45 @@ app.patch(
   }
 );
 
+// Aplicar uma porcentagem única em todas as vendas do Marketplace (Produtos físicos, digitais, livros, cursos e consultas)
+app.put(
+  '/api/admin/commission-rules/marketplace-bulk',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { percentageBps } = req.body;
+      const bps = Number(percentageBps);
+      if (!Number.isFinite(bps) || bps < 0 || bps > 9500) {
+        res.status(400).json({ error: 'Informe uma porcentagem válida entre 0% e 95%.' });
+        return;
+      }
+
+      const targetModalities = ['PHYSICAL_PRODUCT', 'DIGITAL_PRODUCT', 'BOOK_SALE', 'COURSE', 'CONSULTATION'];
+      const updated = await prisma.commissionRule.updateMany({
+        where: { modality: { in: targetModalities }, isActive: true },
+        data: { percentageBps: bps, updatedByAdminId: req.user!.userId },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user!.userId,
+          actorRole: req.user!.role,
+          action: 'BULK_UPDATE_MARKETPLACE_COMMISSION',
+          entityType: 'CommissionRule',
+          entityId: 'MARKETPLACE_ALL',
+          newValue: JSON.stringify({ percentageBps: bps, updatedCount: updated.count }),
+        },
+      });
+
+      const rules = await prisma.commissionRule.findMany({ orderBy: { modality: 'asc' } });
+      res.json({ updatedCount: updated.count, percentageBps: bps, rules });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
 // Atualizar Regra de Comissão Dinamicamente (Sem fixar 16% e sem mexer no código-fonte)
 app.put(
   '/api/admin/commission-rules/:id',
@@ -2414,6 +2588,240 @@ app.post(
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
+  }
+);
+
+// Listagem Paginada de Usuários no Admin (Contas Reais primeiro + busca + filtros)
+app.get(
+  '/api/admin/users',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN', 'FINANCE', 'MODERATOR']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+      const origin = String(req.query.origin || 'all');
+      const search = String(req.query.search || '').trim().toLowerCase();
+
+      const allUsers = await prisma.user.findMany({
+        select: {
+          id: true,
+          email: true,
+          username: true,
+          displayName: true,
+          avatarUrl: true,
+          tradition: true,
+          city: true,
+          state: true,
+          role: true,
+          status: true,
+          isCreator: true,
+          isVerified: true,
+          kycStatus: true,
+          isDemoData: true,
+          createdAt: true,
+          wallet: {
+            select: {
+              coinBalance: true,
+              availableBalanceCents: true,
+              pendingBalanceCents: true,
+              totalEarnedCents: true,
+            },
+          },
+          _count: { select: { posts: true, followers: true } },
+        },
+        orderBy: [{ isDemoData: 'asc' }, { createdAt: 'desc' }],
+      });
+
+      const realCount = allUsers.filter((u) => !u.isDemoData).length;
+      const demoCount = allUsers.filter((u) => u.isDemoData).length;
+
+      const filtered = allUsers.filter((u) => {
+        if (origin === 'real' && u.isDemoData) return false;
+        if (origin === 'demo' && !u.isDemoData) return false;
+        if (!search) return true;
+        return (
+          u.displayName.toLowerCase().includes(search) ||
+          u.username.toLowerCase().includes(search) ||
+          u.email.toLowerCase().includes(search) ||
+          (u.tradition || '').toLowerCase().includes(search)
+        );
+      });
+
+      const totalCount = filtered.length;
+      const totalPages = Math.max(1, Math.ceil(totalCount / limit));
+      const safePage = Math.min(page, totalPages);
+      const start = (safePage - 1) * limit;
+      const users = filtered.slice(start, start + limit);
+
+      res.json({ users, totalCount, realCount, demoCount, page: safePage, limit, totalPages });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+// CRUD Administrativo de Presentes Virtuais (Criar, Editar, Desativar/Remover)
+app.get(
+  '/api/admin/gifts',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    const gifts = await prisma.virtualGift.findMany({ orderBy: [{ coinCost: 'asc' }, { name: 'asc' }] });
+    res.json({ gifts });
+  }
+);
+
+app.post(
+  '/api/admin/gifts',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { code, name, iconEmoji, coinCost, baseValueCents, traditionCategory, animationType, description } = req.body;
+      if (!name || !iconEmoji || !coinCost || Number(coinCost) <= 0) {
+        res.status(400).json({ error: 'Informe nome, emoji e custo em moedas positivo.' });
+        return;
+      }
+      const cleanCode =
+        (code ? String(code) : String(name))
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_+|_+$/g, '') + `_${Date.now().toString().slice(-3)}`;
+
+      const cost = Math.round(Number(coinCost));
+      const valueCents = baseValueCents ? Math.round(Number(baseValueCents)) : cost * 10;
+
+      const gift = await prisma.virtualGift.create({
+        data: {
+          code: cleanCode,
+          name: String(name).trim(),
+          iconEmoji: String(iconEmoji).trim(),
+          coinCost: cost,
+          baseValueCents: valueCents,
+          traditionCategory: traditionCategory || 'Universal',
+          animationType: animationType || 'GOLDEN_BURST',
+          description: description || null,
+          isActive: true,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user!.userId,
+          actorRole: req.user!.role,
+          action: 'ADMIN_CREATE_GIFT',
+          entityType: 'VirtualGift',
+          entityId: gift.id,
+          newValue: JSON.stringify(gift),
+        },
+      });
+
+      res.status(201).json({ gift });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+app.patch(
+  '/api/admin/gifts/:id',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const giftId = String(req.params.id);
+      const existing = await prisma.virtualGift.findUnique({ where: { id: giftId } });
+      if (!existing) {
+        res.status(404).json({ error: 'Presente não encontrado.' });
+        return;
+      }
+      const { name, iconEmoji, coinCost, baseValueCents, traditionCategory, animationType, description, isActive } = req.body;
+      const cost = coinCost !== undefined ? Math.max(1, Math.round(Number(coinCost))) : existing.coinCost;
+      const valueCents =
+        baseValueCents !== undefined
+          ? Math.max(10, Math.round(Number(baseValueCents)))
+          : coinCost !== undefined
+            ? cost * 10
+            : existing.baseValueCents;
+
+      const updated = await prisma.virtualGift.update({
+        where: { id: giftId },
+        data: {
+          name: name !== undefined ? String(name).trim() : existing.name,
+          iconEmoji: iconEmoji !== undefined ? String(iconEmoji).trim() : existing.iconEmoji,
+          coinCost: cost,
+          baseValueCents: valueCents,
+          traditionCategory: traditionCategory ?? existing.traditionCategory,
+          animationType: animationType ?? existing.animationType,
+          description: description !== undefined ? description : existing.description,
+          isActive: isActive !== undefined ? Boolean(isActive) : existing.isActive,
+        },
+      });
+
+      await prisma.auditLog.create({
+        data: {
+          actorId: req.user!.userId,
+          actorRole: req.user!.role,
+          action: 'ADMIN_UPDATE_GIFT',
+          entityType: 'VirtualGift',
+          entityId: updated.id,
+          newValue: JSON.stringify(updated),
+        },
+      });
+
+      res.json({ gift: updated });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+app.delete(
+  '/api/admin/gifts/:id',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const giftId = String(req.params.id);
+      const existing = await prisma.virtualGift.findUnique({ where: { id: giftId } });
+      if (!existing) {
+        res.status(404).json({ error: 'Presente não encontrado.' });
+        return;
+      }
+      const usageCount = await prisma.giftTransaction.count({ where: { giftId } });
+      if (usageCount > 0) {
+        const deactivated = await prisma.virtualGift.update({ where: { id: giftId }, data: { isActive: false } });
+        res.json({ removed: true, deactivated: true, gift: deactivated });
+        return;
+      }
+      await prisma.virtualGift.delete({ where: { id: giftId } });
+      res.json({ removed: true, deactivated: false });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  }
+);
+
+// Catálogo Administrativo Completo (Produtos + Consultas ativos e inativos)
+app.get(
+  '/api/admin/catalog',
+  requireAuth,
+  requireRoles(['OWNER', 'ADMIN']),
+  async (_req: AuthenticatedRequest, res: Response) => {
+    const [products, services] = await Promise.all([
+      prisma.product.findMany({
+        include: { seller: { select: { id: true, username: true, displayName: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.serviceOffering.findMany({
+        include: { host: { select: { id: true, username: true, displayName: true } } },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    res.json({ products, services });
   }
 );
 

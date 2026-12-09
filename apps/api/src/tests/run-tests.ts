@@ -435,8 +435,101 @@ async function runTests() {
     assert.equal(typeof realKpiRes.data.kpis.monthlyGrowthPercent, 'number');
     console.log('   ✅ Passou! Diretório de usuários, notificações e KPIs reais validados sem mocks.');
 
+    // 16. Paginação Admin, CRUD Presentes/Marketplace, Acesso Logado e Taxa Única
+    console.log('▶ [Teste 16] Validando Paginação Admin, CRUD Presentes/Itens e Gate + Taxa Única do Marketplace...');
+    const unauthMarket = await apiRequest('/api/marketplace/products');
+    assert.equal(unauthMarket.status, 401, 'Marketplace exige conta cadastrada');
+    const unauthServices = await apiRequest('/api/services');
+    assert.equal(unauthServices.status, 401, 'Consultas do Marketplace exigem conta cadastrada');
+
+    // Qualquer usuário comum autenticado pode acessar e vender no Marketplace
+    const authMarket = await apiRequest('/api/marketplace/products', {
+      headers: { Authorization: `Bearer ${userToken}` },
+    });
+    assert.equal(authMarket.status, 200);
+
+    const userSellRes = await apiRequest('/api/marketplace/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${userToken}` },
+      body: JSON.stringify({
+        title: 'Amuleto Artesanal de Usuário Comum',
+        priceCents: 10000,
+      }),
+    });
+    assert.equal(userSellRes.status, 201);
+    const createdProdId = userSellRes.data.product.id;
+
+    // Owner aplica taxa única de 20% (2000 bps) em todo o Marketplace
+    const bulkRateRes = await apiRequest('/api/admin/commission-rules/marketplace-bulk', {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ percentageBps: 2000 }),
+    });
+    assert.equal(bulkRateRes.status, 200);
+
+    // Compra o produto do usuário comum e comprova comissão de 20% (R$ 20,00 de R$ 100,00)
+    const buyUserProdRes = await apiRequest('/api/marketplace/orders', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${creatorToken}` },
+      body: JSON.stringify({ productId: createdProdId, quantity: 1, paymentMethod: 'PIX' }),
+    });
+    assert.equal(buyUserProdRes.status, 201);
+    assert.equal(buyUserProdRes.data.commissionBreakdown.appliedPercentageBps, 2000);
+    assert.equal(
+      buyUserProdRes.data.commissionBreakdown.platformCommissionCents,
+      2000 + buyUserProdRes.data.commissionBreakdown.appliedFixedFeeCents
+    );
+
+    // Paginação real de usuários no Admin
+    const page1Res = await apiRequest('/api/admin/users?page=1&limit=3&origin=all', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(page1Res.status, 200);
+    assert.equal(page1Res.data.users.length, 3);
+    assert.ok(page1Res.data.totalPages >= 2);
+    assert.ok(page1Res.data.realCount >= 1);
+
+    // CRUD Presentes Virtuais (Criar -> Editar -> Remover)
+    const newGiftRes = await apiRequest('/api/admin/gifts', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ name: 'Coroa Dourada Teste', iconEmoji: '👑', coinCost: 250 }),
+    });
+    assert.equal(newGiftRes.status, 201);
+    const createdGiftId = newGiftRes.data.gift.id;
+
+    const editGiftRes = await apiRequest(`/api/admin/gifts/${createdGiftId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ name: 'Coroa Suprema', coinCost: 300 }),
+    });
+    assert.equal(editGiftRes.status, 200);
+    assert.equal(editGiftRes.data.gift.coinCost, 300);
+
+    const delGiftRes = await apiRequest(`/api/admin/gifts/${createdGiftId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(delGiftRes.status, 200);
+
+    // Admin edita e remove item do Marketplace
+    const editProdRes = await apiRequest(`/api/marketplace/products/${createdProdId}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: JSON.stringify({ title: 'Amuleto Editado Admin', priceCents: 12000 }),
+    });
+    assert.equal(editProdRes.status, 200);
+    assert.equal(editProdRes.data.product.priceCents, 12000);
+
+    const delProdRes = await apiRequest(`/api/marketplace/products/${createdProdId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(delProdRes.status, 200);
+    console.log('   ✅ Passou! Paginação Admin, CRUD Presentes/Itens e Marketplace aberto c/ comissão única validados.');
+
     console.log('\n====================================================================');
-    console.log('🏆 TODOS OS 15 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
+    console.log('🏆 TODOS OS 16 GRUPOS DE TESTES AUTOMATIZADOS PASSARAM COM 100% DE SUCESSO!');
     console.log('====================================================================\n');
   } finally {
     httpServer.close();
